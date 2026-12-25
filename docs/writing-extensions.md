@@ -163,7 +163,7 @@ Then:
 | `name`, `options` | your extension's name and options |
 | `log(...)` | write to `cdx.log` |
 | `health(state, reason)` | say it works, partly works or is broken |
-| `dataDir()` | a folder for your files, removed on uninstall |
+| `dataDir()` | a folder for your files, kept on removal unless the user asks to delete it |
 | `handle(channel, fn)` | answer a page |
 | `windowOptions(fn)` | change new window options |
 

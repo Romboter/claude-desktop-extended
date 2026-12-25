@@ -70,7 +70,7 @@ A `live` extension must remove its changes when `__CDX_OPTS.enabled === false`.
 - `fn(ctx, ...args)` gets `ctx = { url, sender, frame, frameId }`.
 - `sender` is the calling window. `window.cdx` cannot receive messages: to reach the page from `main`, use `ctx.sender.executeJavaScript(...)`.
 - `api.health(state, reason)`: report `ok`, `degraded` or `broken`.
-- `api.dataDir()`: your own folder for saved files; uninstall deletes it.
+- `api.dataDir()`: your own folder for saved files; removing the extension keeps it unless the user asks to delete it.
 - The page URL is checked before `fn` runs.
 
 ### `patches`
@@ -188,10 +188,12 @@ A `page` script acts with the signed-in page's powers, so it counts as code.
 ## Catalog entries
 
 ```
-{ "version": 1, "extensions": [{ name, title, version, description, details, deprecated, author, tags, changelog, url, sha256 }] }
+{ "version": 1, "extensions": [{ name, title, version, description, details, deprecated, author, tags, platforms, repository, info, changelog, url, sha256 }] }
 ```
 
 - `url` is https.
+- `info` (also a manifest field, https) adds a "More info" link.
+- `platforms` (also a manifest field) lists the `process.platform` values it works on, such as `["linux"]`. Browse hides it elsewhere. Leave it out to run everywhere.
 - `sha256` is checked before unpacking.
 - The catalog's `scripts/build.js` writes the file.
 - Each extension needs a `CHANGELOG.md` with a `## <version>` section.

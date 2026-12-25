@@ -13,6 +13,8 @@ exports.start = (api) => {
   api.handle("resetOptions", (_s, name) => core().resetOptions(String(name)));
   api.handle("disableAll", () => core().disableAll());
   api.handle("reveal", (_s, name) => core().reveal(String(name)));
+  api.handle("changelog", (_s, name) => core().changelog(String(name)));
+  api.handle("openInfo", (_s, name) => core().openInfo(String(name)));
   api.handle("openSource", (_s, name) => core().openSource(String(name)));
   api.handle("setFavorite", (_s, name, on) => core().setFavorite(String(name), on === true));
   api.handle("dismissGuard", () => core().dismissGuard());
@@ -21,7 +23,7 @@ exports.start = (api) => {
   api.handle("setTrustFolder", (ctx, on) => core().setTrustFolder(on === true));
   api.handle("openLog", () => core().openLog());
   api.handle("diagnostics", () => core().diagnostics());
-  api.handle("uninstall", (_s, name) => core().uninstall(String(name)));
+  api.handle("uninstall", (_s, name, deleteData) => core().uninstall(String(name), deleteData === true));
   api.handle("discard", (_s, id) => core().discard(String(id)));
   api.handle("pickZip", () => core().pickZip());
   api.handle("openFolder", () => core().openFolder());

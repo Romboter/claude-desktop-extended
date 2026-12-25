@@ -37,4 +37,16 @@ const h = { URL };
 vm.runInNewContext(slice("const PAGE_HOSTS", "const cssKeys") + ";this.hostOf=hostOf;", h);
 for (const u of ["https://claude.ai/chat", "https://claude.com/x", "app://localhost/index.html"]) assert(h.hostOf(u), u);
 for (const u of ["http://localhost:3000", "https://localhost", "http://claude.ai", "https://evil.example", "https://claude.ai/setup-desktop-3p"]) assert(!h.hostOf(u), u);
+// "platforms" limits an extension to the listed operating systems
+const o = { process: { platform: "win32" } };
+vm.runInNewContext(slice("const runsHere", "function incompatible") + ";this.here=runsHere;", o);
+assert(o.here({}) && o.here({ platforms: ["linux", "win32"] }) && !o.here({ platforms: ["linux"] }), "platforms");
+// removing keeps settings and saved data unless the user asks to delete them
+for (const wipe of [false, true]) {
+  const gone = [], cfg = { x: { n: 1 }, enabled: [] };
+  const u = { path, fs: { rmSync: (p) => gone.push(p) }, userRoot: () => "user", dataDirOf: () => "data", writeCfg: () => {}, isLive: () => true,
+    entryOf: () => ({ name: "x", origin: "user", dir: path.resolve("user", "x"), m: {} }), cdx: { cfg, running: { enabled: new Set() }, status: {}, replaced: new Set(), removed: new Set() } };
+  vm.runInNewContext("var api={" + slice("uninstall(name, deleteData)", "discard(id)") + "};api.uninstall('x'," + wipe + ");", u);
+  assert(gone.includes("data") === wipe && ("x" in cfg) !== wipe, "uninstall deleteData=" + wipe);
+}
 console.log("trust.test ok");

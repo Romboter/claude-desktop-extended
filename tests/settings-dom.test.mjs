@@ -213,16 +213,25 @@ const DRIVER = String.raw`
   var ok = function (c, m) { out.push((c ? "PASS " : "FAIL ") + m); };
   var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
   window.__calls = [];
+  var added = false, removedSide = false;
   window.cdx = { invoke: function (ext, ch) {
     window.__calls.push([].slice.call(arguments, 1));
-    if (ch === "catalog") return Promise.resolve([{ name: "shelf", version: "1", description: "short", details: "the whole story" }, { name: "gone", version: "1", deprecated: "x" }, { name: "kept", version: "1", deprecated: "x", installed: "1" }]);
+    if (ch === "install") added = true;
+    if (ch === "uninstall") removedSide = true;
+    if (ch === "changelog") return Promise.resolve("# Changelog\n\n## 2.0\n\n- added <b>x</b>\n  and more\n\nA note.");
+    if (ch === "preview" && window.__fail) return Promise.reject(new Error("boom"));
+    if (ch === "preview" && /grows/.test(arguments[2])) return Promise.resolve({ id: "g1", name: "grows", installed: "1", newKinds: ["main"], newRisky: ["main"], risky: true, kinds: ["main"], sha256: "ab", source: "x" });
+    if (ch === "preview") return Promise.resolve({ id: "s1", name: "shelf", risky: true, kinds: ["page"] });
+    if (ch === "catalog") return Promise.resolve([{ name: "linked", version: "1", repository: "https://x/r", info: "https://x/h" }, { name: "grows", version: "2", installed: "1", url: "https://x/grows.zip" }, { name: "shelf", url: "https://x/shelf.zip", sha256: "ab", changelog: "notes",  version: "1", description: "short", details: "the whole story" }, { name: "gone", version: "1", deprecated: "x" }, { name: "kept", version: "1", deprecated: "x", installed: "1" }]);
     if (ch !== "list") return Promise.resolve({ restart: false });
-    return Promise.resolve({ restartPending: true, extensions: [
+    return Promise.resolve({ restartPending: true, extensions: (added ? [{ name: "shelf", version: "1", description: "short", tags: [], authors: [], origin: "user", enabled: true, state: "ok", apply: "live", kinds: ["page"], settings: [], values: {} }] : []).concat(removedSide ? [] : [{ name: "side", version: "1", tags: [], authors: [], origin: "user", hasData: true, enabled: false, state: "disabled", apply: "live", kinds: ["page"], settings: [], values: {} }]).concat([
+      { name: "grows", version: "1", tags: [], authors: [], origin: "user", enabled: true, state: "ok", apply: "live", kinds: ["page"], settings: [], values: {} },
+      { name: "waits", tags: [], authors: [], origin: "user", needsApproval: true, enabled: true, state: "blocked", apply: "restart", kinds: ["main"], settings: [], values: {} },
       { name: "hello", version: "1", description: "says hello", details: "Long <img src=x> story", deprecated: "Use <b>world</b>", core: false, enabled: true, state: "ok", apply: "restart", kinds: ["page"], settings: [{ key: "n", type: "number", label: "Count", default: 2 }, { key: "notes", type: "textarea", label: "Notes" }, { key: "where", type: "choice", label: "Count scope", with: "n", choices: ["here", "there"] }], values: { n: 2, notes: "a\nb" }, tags: ["Chat"], authors: ["Ann"], favorite: false },
       { name: "bad", tags: [], authors: [], enabled: true, state: "failed", error: "no match", apply: "restart", kinds: ["patches"], settings: [], values: {} },
       { name: "alerts", tags: ["Appearance"], authors: [], favorite: true, enabled: false, state: "disabled", apply: "live", kinds: ["page"], settings: [{ key: "icons", type: "switch", label: "Show icons" }], values: {} },
-      { name: "panel", tags: [], authors: [], core: true, enabled: true, state: "ok", apply: "restart", kinds: ["page"], settings: [], values: {} }
-    ] });
+      { name: "panel", repository: "https://x/p", tags: [], authors: [], core: true, enabled: true, state: "ok", apply: "restart", kinds: ["page"], settings: [], values: {} }
+    ]) });
   } };
   await sleep(500);
   ok(!!document.querySelector(".cdbx-group"), "our group was inserted");
@@ -243,11 +252,12 @@ const DRIVER = String.raw`
     ok(panel && panel.querySelectorAll("button[role=switch]").length >= 3, "every extension has a switch");
     ok(panel && !/Count/.test(panel.textContent) && !panel.querySelector(".cdx-set"), "settings stay hidden until a row is opened");
     var cards = panel ? [].slice.call(panel.querySelectorAll(".cdx-lrow")) : [];
-    ok(cards.length === 3 && /alerts/.test(cards[0].textContent), "favorites sort first");
+    ok(cards.filter(function (c) { return !c.classList.contains("cdx-req"); }).length === 8, "one list holds installed and not yet installed");
+    ok(/^bad/.test(cards[0].textContent) && /^grows/.test(cards[1].textContent) && /^waits/.test(cards[2].textContent) && /^alerts/.test(cards[3].textContent), "problems and updates sort first, then favorites");
     var helloCard = cards.filter(function (c) { return /says hello/.test(c.textContent); })[0];
     if (helloCard) { helloCard.click(); await sleep(150); }
     var modal = panel.querySelector(".cdx-crumb") ? panel : null;
-    ok(modal && /Count/.test(modal.textContent) && /Ann/.test(modal.textContent) && /Chat/.test(modal.textContent), "row opens a page with settings, authors and tags");
+    ok(modal && /Count/.test(modal.textContent) && /by Ann/.test(modal.textContent) && !/user installed|Chat/.test(modal.textContent), "row opens a page with settings and author, without the tag line");
     ok(modal && modal.querySelector(".cdx-pdesc").textContent === "Long <img src=x> story" && !modal.querySelector("img"), "detail page shows details as plain text");
     var side = modal && modal.querySelector('select[aria-label="Count scope"]');
     ok(side && side.closest(".cdx-set").querySelector('input[aria-label="Count"]') && modal.querySelectorAll(".cdx-set").length === 2, "a setting with \"with\" shares that setting's row");
@@ -260,23 +270,75 @@ const DRIVER = String.raw`
     var closeB = panel.querySelector(".cdx-crumb");
     if (closeB) { closeB.click(); await sleep(100); }
     ok(!panel.querySelector(".cdx-crumb"), "breadcrumb returns to the list");
-    var tagSel = panel && panel.querySelectorAll("select")[1];
-    if (tagSel) { tagSel.value = "Chat"; tagSel.dispatchEvent(new Event("change")); await sleep(50); ok(panel.querySelectorAll(".cdx-lrow").length === 1, "tag filter narrows the grid"); tagSel.value = ""; tagSel.dispatchEvent(new Event("change")); await sleep(50); }
+    var tagSel = panel && panel.querySelector('select[aria-label="Tag"]');
+    if (tagSel) { tagSel.value = "Chat"; tagSel.dispatchEvent(new Event("change")); await sleep(50); ok(panel.querySelectorAll(".cdx-lrow:not(.cdx-req)").length === 1, "tag filter narrows the grid"); tagSel.value = ""; tagSel.dispatchEvent(new Event("change")); await sleep(50); }
     var search = panel && panel.querySelector("input.cdx-search");
     if (search) { search.value = "zzzz"; search.dispatchEvent(new Event("input")); }
     ok(panel && /No extensions match/.test(panel.textContent), "search filters the grid");
     if (search) { search.value = ""; search.dispatchEvent(new Event("input")); }
     var sws = panel ? panel.querySelectorAll("button[role=switch]") : [];
-    ok(panel && !panel.querySelector('[role=switch][aria-label="panel"]') && /Built in: panel/.test(panel.textContent), "core extension is left out of the grid and listed as built in");
+    var req = panel.querySelector(".cdx-req"), lock = req && req.querySelector("[role=switch]");
+    ok(/Required/.test(panel.textContent) && lock && lock.disabled && lock.getAttribute("aria-checked") === "true" && !req.querySelector(".cdx-star"), "a required extension has a locked switch and no star");
+    ok(req.querySelector('[aria-label="View source of panel"]'), "a required extension links to its source");
+    req.click(); await sleep(100);
+    ok(panel.querySelector(".cdx-crumb") && !panel.querySelector('[aria-label="Changelog of panel"]') && panel.querySelector('[role=switch]').disabled, "its page opens, with no changelog button when it has none");
+    panel.querySelector(".cdx-crumb").click(); await sleep(100);
     var offSw = Array.prototype.filter.call(sws, function (b) { return b.getAttribute("aria-label") === "alerts"; })[0];
     if (offSw) { offSw.click(); await sleep(200); ok(window.__calls.some(function (c) { return c[0] === "setEnabled" && c[1] === "alerts" && c[2] === true; }), "clicking a switch calls setEnabled with the new state"); }
-    var tabB = Array.prototype.filter.call(panel.querySelectorAll(".cdx-tabb"), function (b) { return b.textContent === "Browse"; })[0];
-    tabB.click(); await sleep(150);
-    ok(!/gone/.test(panel.querySelector(".cdx-lrows").textContent) && /kept.*deprecated/.test(panel.querySelector(".cdx-lrows").textContent), "Browse offers a deprecated extension only to those who have it");
-    var full = panel.querySelector(".cdx-long"), more = full && full.nextElementSibling;
-    var wasHidden = full && full.hidden;
-    if (more) more.click();
-    ok(wasHidden && !full.hidden && full.textContent === "the whole story" && more.getAttribute("aria-expanded") === "true", "a Browse row expands to its details");
+    var show = panel.querySelector('select[aria-label="Show"]');
+    show.value = "off"; show.dispatchEvent(new Event("change")); await sleep(50);
+    var names = [].map.call(panel.querySelectorAll(".cdx-lrow:not(.cdx-req) .cdx-name"), function (n) { return n.textContent; }).sort().join();
+    ok(/linked/.test(names) && /shelf/.test(names) && /side/.test(names) && !/hello|gone|kept/.test(names), "Disabled includes what is not downloaded yet");
+    show = panel.querySelector('select[aria-label="Show"]'); show.value = "all"; show.dispatchEvent(new Event("change")); await sleep(50);
+    ok(!Array.prototype.some.call(panel.querySelectorAll("button"), function (b) { return /^(Install|Remove)$/.test(b.textContent); }), "rows have a switch, no Install or Remove");
+    var src = panel.querySelector('button[aria-label="View source of linked"]');
+    if (src) src.click();
+    ok(window.__calls.some(function (c) { return c[0] === "openSource" && c[1] === "linked"; }), "a Browse row links to its source");
+    var st = panel.querySelector('[data-fav="shelf"]');
+    ok(st && st.getAttribute("aria-pressed") === "false" && getComputedStyle(st).opacity === "0", "the star is hidden until hover");
+    window.__calls.length = 0; st.click(); await sleep(150);
+    st = panel.querySelector('[data-fav="shelf"]');
+    ok(window.__calls.some(function (c) { return c[0] === "setFavorite" && c[1] === "shelf" && c[2] === true; }) && st.getAttribute("aria-pressed") === "true" && !panel.querySelector(".cdx-crumb"), "clicking the star favorites without opening the row, downloaded or not");
+    window.__calls.length = 0; st.click(); await sleep(150);
+    ok(window.__calls.some(function (c) { return c[0] === "setFavorite" && c[1] === "shelf" && c[2] === false; }), "clicking it again removes the favorite");
+    var info = panel.querySelector('[aria-label="More info about linked"]');
+    ok(info && info.nextElementSibling.getAttribute("aria-label") === "View source of linked" && !panel.querySelector('[aria-label="More info about shelf"]'), "More info sits left of the source link, only when there is one");
+    window.__calls.length = 0; if (info) info.click(); await sleep(50);
+    ok(window.__calls.some(function (c) { return c[0] === "openInfo" && c[1] === "linked"; }), "More info opens the info");
+    var shelfRow = panel.querySelector('[data-get="shelf"]').closest(".cdx-lrow");
+    ok(shelfRow.querySelector(".cdx-src").nextElementSibling.getAttribute("role") === "switch", "the source column sits beside the switch on every row");
+    shelfRow.click(); await sleep(100);
+    ok(/the whole story/.test(panel.textContent) && /Turn it on to see its settings/.test(panel.textContent), "a row that is not downloaded opens its page too");
+    var lg = panel.querySelector('[aria-label="Changelog of shelf"]'); if (lg) lg.click(); await sleep(100);
+    var body = panel.querySelector(".cdx-log");
+    ok(body && body.querySelector("h2").textContent === "2.0" && body.querySelector("li").textContent === "added <b>x</b> and more" && !body.querySelector("b"), "the changelog page shows versions and bullets as text");
+    var back = panel.querySelectorAll(".cdx-crumbs .cdx-crumb")[1]; if (back) back.click(); await sleep(100);
+    ok(/the whole story/.test(panel.textContent) && !panel.querySelector(".cdx-log"), "the extension name in the breadcrumb goes back");
+    panel.querySelector(".cdx-crumb").click(); await sleep(100);
+    var approve = Array.prototype.filter.call(panel.querySelectorAll("button"), function (b) { return b.textContent === "Approve all"; })[0];
+    if (approve) { approve.click(); await sleep(150); }
+    ok(window.__calls.some(function (c) { return c[0] === "setEnabled" && c[1] === "waits" && c[2] === true && c[3] === true; }), "Approve all approves the waiting extensions");
+    var inst = panel.querySelector('[data-get="shelf"]');
+    ok(/can run code inside Claude/.test(panel.textContent), "the list says once that extensions run code");
+    window.__calls.length = 0; inst.click(); await sleep(300);
+    var did = window.__calls.map(function (c) { return c[0]; }).filter(function (c) { return /^(preview|install|setEnabled)$/.test(c); }).join();
+    ok(did === "preview,install,setEnabled" && panel.querySelector('[data-get="shelf"][aria-checked="true"]'), "switching on downloads, installs and enables");
+    ok(panel.lastElementChild.classList.contains("cdx-restart"), "the restart bar is last, so it never pushes rows down");
+    added = false; panel.querySelector('[role=switch][aria-label="alerts"]').click(); await sleep(200);
+    window.__fail = true;
+    panel.querySelector('[data-get="shelf"]').click(); await sleep(200);
+    ok(/boom/.test(panel.querySelector(".cdx-failed").textContent) && panel.querySelector('[data-get="shelf"][aria-checked="false"]'), "a failed download stays on its row, switch off");
+    window.__fail = false; window.__calls.length = 0; panel.querySelector('[aria-label="Update grows"]').click(); await sleep(200);
+    ok(panel.querySelector(".cdx-pv") && !window.__calls.some(function (c) { return c[0] === "install"; }), "an update that gains abilities asks before installing");
+    var addB = Array.prototype.filter.call(panel.querySelectorAll("button"), function (b) { return b.textContent === "Add extensions"; })[0];
+    addB.click(); await sleep(100);
+    ok(panel.querySelector('input[aria-label="Extension to install"]') && panel.querySelector('[role=switch][aria-label="Trust my extensions folder"]') && !panel.querySelector('[role=switch][aria-label="alerts"]'), "Add extensions is its own page");
+    var rm = panel.querySelector('[data-rm="side"]'); if (rm) rm.click(); await sleep(50);
+    var box = panel.querySelector(".cdx-confirm input[type=checkbox]");
+    ok(box && !box.checked, "removing a source offers to delete its data, unticked");
+    window.__calls.length = 0; var yes = panel.querySelector(".cdx-confirm .cdx-danger"); if (yes) yes.click(); await sleep(150);
+    ok(window.__calls.some(function (c) { return c[0] === "uninstall" && c[1] === "side" && c[2] === false; }), "removing keeps the data by default");
+    panel.querySelector(".cdx-crumb").click(); await sleep(100);
     var rows = document.querySelectorAll("[role=dialog] nav li button");
     var other = Array.prototype.filter.call(rows, function (b) { return !b.closest(".cdbx-item"); })[0];
     if (other) { other.click(); await sleep(200); ok(!document.querySelector(".cdbx-panel"), "clicking an upstream row removes the panel"); }

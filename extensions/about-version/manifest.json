@@ -1,5 +1,7 @@
 {
   "name": "about-version",
+  "repository": "https://github.com/Romboter/claude-desktop-extended/tree/main/extensions/about-version",
+  "title": "Version in About",
   "version": "0.2.0",
   "description": "Adds \"\u00b7 Extended\" to the version line of the About window, so you can tell this build from stock Claude.",
   "author": "Romboter",
