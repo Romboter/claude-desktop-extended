@@ -32,6 +32,7 @@ An extension is a folder with a `manifest.json` and the files it names.
 | Field | Meaning |
 |---|---|
 | `name`, `version`, `description` | shown in the list |
+| `details` | optional fuller plain text for the extension's page and, in Browse, behind "Show more"; line breaks are kept, up to 2000 characters. Lists keep `description` |
 | `title` | optional readable name shown instead of `name`, up to 60 characters; `name` stays the id |
 | `author` | a string or a list |
 | `repository` | an https GitHub or git URL, gives the source button |
@@ -184,7 +185,7 @@ A `page` script acts with the signed-in page's powers, so it counts as code.
 ## Catalog entries
 
 ```
-{ "version": 1, "extensions": [{ name, title, version, description, author, tags, changelog, url, sha256 }] }
+{ "version": 1, "extensions": [{ name, title, version, description, details, author, tags, changelog, url, sha256 }] }
 ```
 
 - `url` is https.

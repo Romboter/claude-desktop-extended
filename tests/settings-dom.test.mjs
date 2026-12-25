@@ -215,9 +215,10 @@ const DRIVER = String.raw`
   window.__calls = [];
   window.cdx = { invoke: function (ext, ch) {
     window.__calls.push([].slice.call(arguments, 1));
+    if (ch === "catalog") return Promise.resolve([{ name: "shelf", version: "1", description: "short", details: "the whole story" }]);
     if (ch !== "list") return Promise.resolve({ restart: false });
     return Promise.resolve({ restartPending: true, extensions: [
-      { name: "hello", version: "1", description: "says hello", core: false, enabled: true, state: "ok", apply: "restart", kinds: ["page"], settings: [{ key: "n", type: "number", label: "Count", default: 2 }, { key: "notes", type: "textarea", label: "Notes" }], values: { n: 2, notes: "a\nb" }, tags: ["Chat"], authors: ["Ann"], favorite: false },
+      { name: "hello", version: "1", description: "says hello", details: "Long <img src=x> story", core: false, enabled: true, state: "ok", apply: "restart", kinds: ["page"], settings: [{ key: "n", type: "number", label: "Count", default: 2 }, { key: "notes", type: "textarea", label: "Notes" }], values: { n: 2, notes: "a\nb" }, tags: ["Chat"], authors: ["Ann"], favorite: false },
       { name: "bad", tags: [], authors: [], enabled: true, state: "failed", error: "no match", apply: "restart", kinds: ["patches"], settings: [], values: {} },
       { name: "alerts", tags: ["Appearance"], authors: [], favorite: true, enabled: false, state: "disabled", apply: "live", kinds: ["page"], settings: [{ key: "icons", type: "switch", label: "Show icons" }], values: {} },
       { name: "panel", tags: [], authors: [], core: true, enabled: true, state: "ok", apply: "restart", kinds: ["page"], settings: [], values: {} }
@@ -247,6 +248,7 @@ const DRIVER = String.raw`
     if (helloCard) { helloCard.click(); await sleep(150); }
     var modal = panel.querySelector(".cdx-crumb") ? panel : null;
     ok(modal && /Count/.test(modal.textContent) && /Ann/.test(modal.textContent) && /Chat/.test(modal.textContent), "row opens a page with settings, authors and tags");
+    ok(modal && modal.querySelector(".cdx-pdesc").textContent === "Long <img src=x> story" && !modal.querySelector("img"), "detail page shows details as plain text");
     var ta = modal && modal.querySelector("textarea");
     ok(ta && ta.value === "a\nb", "textarea setting renders its multi-line value");
     if (ta) { ta.value = "x\ny"; ta.dispatchEvent(new Event("change", { bubbles: true })); await sleep(150); ok(window.__calls.some(function (c) { return c[0] === "setOption" && c[1] === "hello" && c[2] === "notes" && c[3] === "x\ny"; }), "textarea change calls setOption with the full text"); }
@@ -265,6 +267,12 @@ const DRIVER = String.raw`
     ok(panel && !panel.querySelector('[role=switch][aria-label="panel"]') && /Built in: panel/.test(panel.textContent), "core extension is left out of the grid and listed as built in");
     var offSw = Array.prototype.filter.call(sws, function (b) { return b.getAttribute("aria-label") === "alerts"; })[0];
     if (offSw) { offSw.click(); await sleep(200); ok(window.__calls.some(function (c) { return c[0] === "setEnabled" && c[1] === "alerts" && c[2] === true; }), "clicking a switch calls setEnabled with the new state"); }
+    var tabB = Array.prototype.filter.call(panel.querySelectorAll(".cdx-tabb"), function (b) { return b.textContent === "Browse"; })[0];
+    tabB.click(); await sleep(150);
+    var full = panel.querySelector(".cdx-long"), more = full && full.nextElementSibling;
+    var wasHidden = full && full.hidden;
+    if (more) more.click();
+    ok(wasHidden && !full.hidden && full.textContent === "the whole story" && more.getAttribute("aria-expanded") === "true", "a Browse row expands to its details");
     var rows = document.querySelectorAll("[role=dialog] nav li button");
     var other = Array.prototype.filter.call(rows, function (b) { return !b.closest(".cdbx-item"); })[0];
     if (other) { other.click(); await sleep(200); ok(!document.querySelector(".cdbx-panel"), "clicking an upstream row removes the panel"); }

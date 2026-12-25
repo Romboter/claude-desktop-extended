@@ -602,7 +602,7 @@
   }
 
   function renderExtensions(panel) {
-    var data = null, asking = null, staged = null, removing = null, detail = null, tagFilter = "", confirmAll = false, query = "", filter = "all", busy = false, market = null, marketErr = null, typed = ""; // asking: the extension whose approval card is open
+    var data = null, asking = null, staged = null, removing = null, detail = null, tagFilter = "", confirmAll = false, query = "", filter = "all", busy = false, market = null, marketErr = null, typed = "", more = {}; // more: Browse rows showing their details; asking: the extension whose approval card is open
     function call(channel) {
       var args = ["settings-panel", channel].concat([].slice.call(arguments, 1));
       return window.cdx && window.cdx.invoke ? window.cdx.invoke.apply(window.cdx, args) : Promise.reject(new Error("no cdx bridge"));
@@ -902,6 +902,22 @@
           if (x.description) t.appendChild(el("div", "cdx-ldesc", x.description));
           var same = x.installed && x.installed === x.version;
           if (x.changelog && x.installed && !same && !x.bundled) t.appendChild(el("div", "cdx-ldesc", "New in " + x.version + ": " + x.changelog));
+          if (x.details) {
+            var full = el("div", "cdx-ldesc cdx-long", x.details);
+            full.hidden = !more[x.name];
+            var mb = el("button", "cdx-link", more[x.name] ? "Show less" : "Show more");
+            mb.setAttribute("aria-expanded", String(!!more[x.name]));
+            mb.setAttribute("aria-label", (more[x.name] ? "Show less about " : "Show more about ") + label(x));
+            mb.addEventListener("click", function () { // in place, so focus and scroll stay put
+              var open = (more[x.name] = full.hidden);
+              full.hidden = !open;
+              mb.textContent = open ? "Show less" : "Show more";
+              mb.setAttribute("aria-expanded", String(open));
+              mb.setAttribute("aria-label", (open ? "Show less about " : "Show more about ") + label(x));
+            });
+            t.appendChild(full);
+            t.appendChild(mb);
+          }
           r.appendChild(t);
           var bt = el("button", "cdx-btn", x.bundled ? "Built in" : same ? "Installed" : x.installed ? "Update" : "Install");
           bt.disabled = busy || !!staged || x.bundled || same;
@@ -997,7 +1013,7 @@
       hacts.appendChild(toggle(ext));
       head.appendChild(hacts);
       panel.appendChild(head);
-      panel.appendChild(el("div", "cdx-pdesc", ext.description || "No description."));
+      panel.appendChild(el("div", "cdx-pdesc cdx-long", ext.details || ext.description || "No description."));
       if (ext.authors && ext.authors.length) panel.appendChild(el("div", "cdx-sub", "By " + ext.authors.join(", ")));
 
       if (ext.pending) panel.appendChild(el("div", "cdx-banner", "Restart Claude to apply this change."));
