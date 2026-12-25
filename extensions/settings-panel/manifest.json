@@ -1,0 +1,10 @@
+{
+  "name": "settings-panel",
+  "version": "0.0.1",
+  "main": "main.js",
+  "page": "page.js",
+  "css": "page.css",
+  "probe": "JSON.stringify({group: !!document.querySelector('.cdbx-group'), diag: window.__cdxDiag})",
+  "description": "The Extensions page in Settings.",
+  "core": true
+}
