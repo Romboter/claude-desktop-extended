@@ -1,0 +1,107 @@
+name: Release watch
+
+# Hourly: has Anthropic shipped a new app? Users get it straight from Anthropic, so nothing is released here:
+# the current code is built and boot-tested against it (release.yml, dry run) and an issue records the result.
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and boot-test now even if nothing is new, and record nothing"
+        type: boolean
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency: release-watch
+
+jobs:
+  detect:
+    runs-on: cdx-micro
+    outputs:
+      issue: ${{ steps.issue.outputs.issue }}
+      version: ${{ steps.latest.outputs.version }}
+      linux_issue: ${{ steps.linux.outputs.issue }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - id: latest
+        run: |
+          json=$(node scripts/release-check.js latest)
+          echo "version=$(node -p "JSON.parse(process.argv[1]).version" "$json")" >> "$GITHUB_OUTPUT"
+      # One issue per version. "issue" is only set while it has no report yet, so a failed check retries.
+      - id: issue
+        if: ${{ !inputs.dry_run }}
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        env:
+          VERSION: ${{ steps.latest.outputs.version }}
+        with:
+          script: |
+            const title = `New Claude Desktop ${process.env.VERSION}`;
+            const all = await github.paginate(github.rest.issues.listForRepo, { ...context.repo, state: "all", labels: "new-version" });
+            let issue = all.find((i) => i.title === title);
+            if (!issue) {
+              issue = (await github.rest.issues.create({ ...context.repo, title, labels: ["new-version"],
+                body: `Anthropic released Claude Desktop ${process.env.VERSION} for Windows. The check result follows as a comment.` })).data;
+            }
+            if (issue.state === "open" && !issue.comments) core.setOutput("issue", issue.number);
+
+      - id: linux-key
+        shell: bash
+        run: |
+          key=""
+          for arch in amd64 arm64; do
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/$arch" "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-$arch/Packages"
+            read -r v _ < <(node scripts/release-check.js parse-packages "$RUNNER_TEMP/$arch")
+            key="$key$arch $v, "
+          done
+          echo "key=${key%, }" >> "$GITHUB_OUTPUT"
+      - id: linux
+        if: ${{ !inputs.dry_run }}
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        env:
+          KEY: ${{ steps.linux-key.outputs.key }}
+        with:
+          script: |
+            const title = `New Claude Desktop for Linux: ${process.env.KEY}`;
+            const all = await github.paginate(github.rest.issues.listForRepo, { ...context.repo, state: "all", labels: "linux-release" });
+            let issue = all.find((i) => i.title === title);
+            if (!issue) issue = (await github.rest.issues.create({ ...context.repo, title, labels: ["linux-release"],
+              body: "The check result follows as a comment." })).data;
+            if (issue.state === "open" && !issue.comments) core.setOutput("issue", issue.number);
+
+  check:
+    needs: detect
+    if: inputs.dry_run || needs.detect.outputs.issue || needs.detect.outputs.linux_issue
+    uses: ./.github/workflows/release.yml
+    with:
+      dry_run: true
+    secrets: inherit
+    # release.yml's publish job asks for these, and GitHub checks that even though a dry run skips it
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+
+  report:
+    needs: [detect, check]
+    if: ${{ !cancelled() && !inputs.dry_run && needs.check.result != 'skipped' }}
+    runs-on: cdx-micro
+    steps:
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        env:
+          RESULT: ${{ needs.check.result }}
+          ISSUES: ${{ needs.detect.outputs.issue }} ${{ needs.detect.outputs.linux_issue }}
+        with:
+          script: |
+            const ok = process.env.RESULT === "success";
+            const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            for (const issue_number of process.env.ISSUES.split(" ").filter(Boolean).map(Number)) {
+              await github.rest.issues.createComment({ ...context.repo, issue_number,
+                body: ok ? `✅ Built and started on every platform: ${url}` : `❌ Something failed against this version: ${url}` });
+              if (ok) await github.rest.issues.update({ ...context.repo, issue_number, state: "closed" });
+            }

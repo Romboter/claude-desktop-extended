@@ -1,0 +1,217 @@
+name: Release
+
+# Releases carry only this project's files. The patcher builds the app on the user's PC (Windows), and the .deb
+# patches a copy of Anthropic's package (Linux). Each build is boot-tested against Anthropic's current app first.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and boot-test everything, publish nothing"
+        type: boolean
+  workflow_call:
+    inputs:
+      dry_run:
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  patcher:
+    uses: ./.github/workflows/patcher.yml
+
+  payload:
+    needs: patcher
+    runs-on: cdx-micro
+    outputs:
+      number: ${{ steps.number.outputs.number }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Unit and DOM tests
+        run: for t in tests/*.test.js tests/*.test.mjs; do node "$t"; done
+      - name: Install tools
+        run: command -v apt-ftparchive > /dev/null || { sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq apt-utils gpg gpgv; }
+      - name: Apt repository against a redirecting server
+        run: node scripts/apt-repo-test.js
+      - id: number
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          last=$(gh release list --limit 200 --json tagName -q '.[].tagName' | sed -n 's/^payload-\([0-9]*\)$/\1/p' | sort -n | tail -1)
+          echo "number=$(( ${last:-0} + 1 ))" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: patcher-windows-*
+          path: patchers
+      - name: Pack and sign
+        env:
+          CDX_SIGNING_KEY: ${{ secrets.CDX_SIGNING_KEY }}
+          N: ${{ steps.number.outputs.number }}
+        run: |
+          mkdir -p stage/bin dist
+          cp -a loader extensions stage/
+          for arch in x64 arm64; do
+            cp "patchers/patcher-windows-$arch/cdx-patcher.exe" "stage/bin/cdx-patcher-$arch.exe"
+            cp "stage/bin/cdx-patcher-$arch.exe" dist/
+          done
+          (cd stage && zip -qr "../dist/cdx-payload-$N.zip" .)
+          node scripts/sign.js "payload-$N" "dist/cdx-payload-$N.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: payload
+          path: dist/*
+          retention-days: 7
+
+  # A real Windows desktop of each architecture: install as a user would, then start it.
+  windows:
+    needs: payload
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: windows-latest }
+          - { arch: arm64, runner: windows-11-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: payload
+          path: dist
+      - name: Install with the patcher
+        shell: pwsh
+        run: |
+          $zip = (Get-Item dist/cdx-payload-*.zip).FullName
+          & "dist/cdx-patcher-${{ matrix.arch }}.exe" install "$env:RUNNER_TEMP\inst" $zip
+          if ($LASTEXITCODE -ne 0) { throw 'install failed' }
+          # without it the app never checks for updates, and a boot test would not notice
+          if (-not (Test-Path "$env:RUNNER_TEMP\inst\Update.exe")) { throw 'no Update.exe beside the app' }
+      - name: Check the splices against the official app
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          mkdir official
+          /c/Windows/System32/tar.exe -xf inst/*.nupkg -C official --strip-components 2 lib/net45
+          npx --yes @electron/asar@3.4.1 extract official/resources/app.asar contents
+          node "$GITHUB_WORKSPACE/scripts/release-check.js" check official contents
+      - name: Boot test
+        shell: pwsh
+        run: ./scripts/boot-test.ps1 -App "$env:RUNNER_TEMP\inst\app"
+
+  linux:
+    needs: payload
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: cdx-micro }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: patcher-linux-${{ matrix.arch }}
+          path: patcher-bin
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb xauth gpg gpgv apt-utils
+      - name: Build the package and install it over the official app
+        env:
+          CDX_ARCH: ${{ matrix.arch }}
+          N: ${{ needs.payload.outputs.number }}
+        run: |
+          bash build/fetch-deb.sh "$RUNNER_TEMP/official"
+          bash build/build-deb.sh patcher-bin/cdx-patcher "$CDX_ARCH" "$N" "$RUNNER_TEMP/dist"
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$RUNNER_TEMP"/official/*.deb
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$RUNNER_TEMP"/dist/*.deb
+          # rebuild.sh keeps apt going when it cannot patch, so look for the copy itself
+          test -x /usr/lib/claude-desktop-extended/claude-desktop
+      - name: Check the splices against the official app
+        run: |
+          app=/usr/lib/claude-desktop
+          npx --yes @electron/asar@3.4.1 extract "$app/resources/app.asar" "$RUNNER_TEMP/contents"
+          node scripts/release-check.js check "$app" "$RUNNER_TEMP/contents"
+      - name: Boot test
+        run: xvfb-run -a node scripts/boot-test-linux.js /usr/bin/claude-desktop-extended --no-sandbox --ozone-platform=x11
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: deb-${{ matrix.arch }}
+          path: ${{ runner.temp }}/dist/*.deb
+          retention-days: 7
+
+  publish:
+    needs: [payload, windows, linux]
+    if: ${{ !inputs.dry_run }}
+    runs-on: cdx-micro
+    concurrency: publish
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: payload
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: deb-*
+          merge-multiple: true
+          path: linux
+      - name: Write install.ps1
+        env:
+          N: ${{ needs.payload.outputs.number }}
+        run: |
+          sum() { sha256sum "dist/$1" | cut -d' ' -f1; }
+          sed -e "s#@BASE@#https://github.com/$GITHUB_REPOSITORY/releases/download/payload-$N#" -e "s/@PAYLOAD@/$N/" \
+            -e "s/@SHA_X64@/$(sum cdx-patcher-x64.exe)/" -e "s/@SHA_ARM64@/$(sum cdx-patcher-arm64.exe)/" \
+            packaging/windows/install.ps1 > dist/install.ps1
+          ! grep -qE "'[^']*@(BASE|PAYLOAD|SHA_)" dist/install.ps1
+      # lets anyone check a download with: gh attestation verify <file> --repo <this repo>
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*
+            linux/*.deb
+      - name: Publish the Windows release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          N: ${{ needs.payload.outputs.number }}
+        run: |
+          gh release create "payload-$N" dist/* --target "$GITHUB_SHA" --title "Claude Desktop Extended $N" \
+            --notes "Windows: \`irm https://github.com/$GH_REPO/releases/latest/download/install.ps1 | iex\`. Linux: [the apt repository](https://github.com/$GH_REPO/releases/tag/linux). Neither contains Anthropic's app."
+      - name: Publish the apt repository
+        env:
+          CDX_APT_SIGNING_KEY: ${{ secrets.CDX_APT_SIGNING_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          N: ${{ needs.payload.outputs.number }}
+        run: |
+          command -v apt-ftparchive > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils gpg gpgv; }
+          bash build/apt-repo.sh linux
+          # a pre-release, so it is never "latest"
+          gh release view linux > /dev/null 2>&1 \
+            || gh release create linux --prerelease --target "$GITHUB_SHA" --title "Linux apt repository" --notes "not published yet"
+          # packages first, then the index that names them, then drop the ones it no longer names
+          gh release upload linux linux/*.deb --clobber
+          gh release upload linux linux/Packages linux/InRelease --clobber
+          gh release view linux --json assets -q '.assets[].name' | while read -r name; do
+            [ -f "linux/$name" ] || gh release delete-asset linux "$name" --yes
+          done
+          gh release edit linux --notes "Package $N"
