@@ -18,7 +18,7 @@ install -m755 "$REPO/packaging/linux/deb/postinst" "$REPO/packaging/linux/deb/po
 # updates: our releases as a flat apt repository (build/apt-repo.sh), trusted for this source only
 install -Dm644 "$REPO/packaging/linux/cdx-apt-key.asc" "$W/usr/share/keyrings/claude-desktop-extended.asc"
 mkdir -p "$W/etc/apt/sources.list.d"
-echo "deb [arch=$ARCH signed-by=/usr/share/keyrings/claude-desktop-extended.asc] https://github.com/Romboter/claude-desktop-extended/releases/download/linux/ ./" \
+echo "deb [arch=$ARCH signed-by=/usr/share/keyrings/claude-desktop-extended.asc] https://github.com/Romboter/claude-desktop-extended/releases/latest/download/ ./" \
   > "$W/etc/apt/sources.list.d/claude-desktop-extended.list"
 
 # epoch 1: higher than every full-app package published before, whose versions were Claude's

@@ -12,7 +12,7 @@
 | `cdx-payload-N.zip` and `.sig` | loader, core extensions and a newer patcher, signed |
 | `cdx-patcher-x64.exe`, `-arm64.exe` | builds the app on the user's PC |
 | `install.ps1` | the Windows one-liner, with the patcher fingerprints filled in |
-| `linux` release | the `.deb` files and apt index |
+| the same release | the `.deb` files and apt index |
 
 Releases are tagged `payload-N`. Nothing of Anthropic's is in them.
 

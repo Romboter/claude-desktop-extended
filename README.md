@@ -37,7 +37,7 @@ Your sessions are already there. Only one of the two apps can run at a time.
 ### Linux (Debian or Ubuntu)
 
 1. Install Anthropic's official `claude-desktop` package.
-2. Download the `.deb` from the [`linux` release](https://github.com/Romboter/claude-desktop-extended/releases/tag/linux). Not sure which? Run `dpkg --print-architecture`.
+2. Download the `.deb` from the [latest release](https://github.com/Romboter/claude-desktop-extended/releases/latest). Not sure which? Run `dpkg --print-architecture`.
 3. Install it:
 
    ```bash

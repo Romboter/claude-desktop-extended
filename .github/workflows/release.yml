@@ -173,6 +173,13 @@ jobs:
           pattern: deb-*
           merge-multiple: true
           path: linux
+      # the apt index travels with the packages on the release itself: a published release cannot change
+      - name: Build the apt index
+        env:
+          CDX_APT_SIGNING_KEY: ${{ secrets.CDX_APT_SIGNING_KEY }}
+        run: |
+          command -v apt-ftparchive > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils gpg gpgv; }
+          bash build/apt-repo.sh linux
       - name: Write install.ps1
         env:
           N: ${{ needs.payload.outputs.number }}
@@ -188,30 +195,11 @@ jobs:
           subject-path: |
             dist/*
             linux/*.deb
-      - name: Publish the Windows release
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           N: ${{ needs.payload.outputs.number }}
         run: |
-          gh release create "payload-$N" dist/* --target "$GITHUB_SHA" --title "Claude Desktop Extended $N" \
-            --notes "Windows: \`irm https://github.com/$GH_REPO/releases/latest/download/install.ps1 | iex\`. Linux: [the apt repository](https://github.com/$GH_REPO/releases/tag/linux). Neither contains Anthropic's app."
-      - name: Publish the apt repository
-        env:
-          CDX_APT_SIGNING_KEY: ${{ secrets.CDX_APT_SIGNING_KEY }}
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          N: ${{ needs.payload.outputs.number }}
-        run: |
-          command -v apt-ftparchive > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils gpg gpgv; }
-          bash build/apt-repo.sh linux
-          # a pre-release, so it is never "latest"
-          gh release view linux > /dev/null 2>&1 \
-            || gh release create linux --prerelease --target "$GITHUB_SHA" --title "Linux apt repository" --notes "not published yet"
-          # packages first, then the index that names them, then drop the ones it no longer names
-          gh release upload linux linux/*.deb --clobber
-          gh release upload linux linux/Packages linux/InRelease --clobber
-          gh release view linux --json assets -q '.assets[].name' | while read -r name; do
-            [ -f "linux/$name" ] || gh release delete-asset linux "$name" --yes
-          done
-          gh release edit linux --notes "Package $N"
+          gh release create "payload-$N" dist/* linux/* --target "$GITHUB_SHA" --title "Claude Desktop Extended $N" \
+            --notes "Windows: \`irm https://github.com/$GH_REPO/releases/latest/download/install.ps1 | iex\`. Linux: download the \`.deb\` for your machine; it updates through apt afterwards. Neither contains Anthropic's app."

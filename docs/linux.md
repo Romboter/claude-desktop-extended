@@ -43,13 +43,13 @@ node scripts/apt-repo-test.js
 
 ## Updates
 
-The packages live on the [`linux` release](https://github.com/Romboter/claude-desktop-extended/releases/tag/linux), which works as an apt repository. Installing the `.deb` adds it.
+The packages and the apt index are files on each numbered release. apt reads them through `releases/latest/download/`, so installing the `.deb` once is enough for updates.
 
 - Claude updates come from Anthropic's repository.
 - Our updates come from this one.
 - The app does not show a button for either: use `apt upgrade`.
 
-> **Never delete the `linux` release.** With immutable releases on, a new one could not be updated.
+> **Every release marked latest must carry the apt files**, or Linux updates stop until the next one.
 
 ## Signing key
 

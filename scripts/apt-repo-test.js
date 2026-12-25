@@ -21,7 +21,7 @@ const listen = (handler) => new Promise((resolve) => { const s = http.createServ
   await must("bash", [path.join(__dirname, "..", "build", "apt-repo.sh"), repo], { env: { ...process.env, CDX_APT_SIGNING_KEY: key.privateKey, CDX_APT_PUBLIC_KEY: pub } });
 
   const files = await listen((q, r) => { const f = path.join(repo, path.basename(q.url)); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } fs.createReadStream(f).pipe(r); });
-  let redirects = 0; // releases/download/linux/./X -> the release's asset host
+  let redirects = 0; // releases/latest/download/./X -> the release's asset host
   const front = await listen((q, r) => { redirects++; r.writeHead(302, { Location: `http://127.0.0.1:${files.address().port}/asset/${path.basename(q.url)}` }); r.end(); });
   const apt = (keyFile, state) => {
     const s = dir(state);
