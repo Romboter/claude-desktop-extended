@@ -515,7 +515,8 @@
   var GH_PATH = "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z";
   var GL_PATH = "m23.6004 9.5927-.0337-.0862L20.3.9814a.851.851 0 0 0-.3362-.405.8748.8748 0 0 0-.9997.0539.8748.8748 0 0 0-.29.4399l-2.2055 6.748H7.5375l-2.2057-6.748a.8573.8573 0 0 0-.29-.4412.8748.8748 0 0 0-.9997-.0537.8585.8585 0 0 0-.3362.4049L.4332 9.5015l-.0325.0862a6.0657 6.0657 0 0 0 2.0119 7.0105l.0113.0087.03.0213 4.976 3.7264 2.462 1.8633 1.4995 1.1321a1.0085 1.0085 0 0 0 1.2197 0l1.4995-1.1321 2.4619-1.8633 5.006-3.7489.0125-.01a6.0682 6.0682 0 0 0 2.0094-7.003z";
   // ---- updates: the catalog's version against what is installed ----
-  var updates = {}, updatesAt = 0;
+  var updates = {}, updatesAt = 0, retired = {}; // retired: reasons from the catalog, newer than an installed manifest
+  function deprecation(x) { return x.deprecated || retired[x.name]; }
   function cmpVer(a, b) {
     var x = String(a || "0").split(/[.-]/), y = String(b || "0").split(/[.-]/);
     for (var i = 0; i < Math.max(x.length, y.length); i++) {
@@ -541,7 +542,8 @@
     if (!force && Date.now() - updatesAt < 600000) { badgeNav(); if (done) done(); return; }
     if (!(window.cdx && window.cdx.invoke)) return;
     window.cdx.invoke("settings-panel", "catalog").then(function (list) {
-      updates = {};
+      updates = {}; retired = {};
+      list.forEach(function (x) { if (x.installed && !x.bundled && x.deprecated) retired[x.name] = x.deprecated; });
       list.forEach(function (x) { if (x.installed && !x.bundled && cmpVer(x.version, x.installed) > 0) updates[x.name] = x; });
       updatesAt = Date.now(); badgeNav(); if (done) done();
     }, function () { if (done) done(); });
@@ -823,6 +825,7 @@
       if (ext.state === "blocked" || (ext.needsApproval && ext.enabled)) top.appendChild(el("span", "cdx-tag cdx-warn", "needs approval"));
       if (ext.pending) top.appendChild(el("span", "cdx-tag cdx-warn", "restart to apply"));
       if (updates[ext.name]) top.appendChild(el("span", "cdx-tag cdx-upd", updates[ext.name].version + " available"));
+      if (deprecation(ext)) top.appendChild(el("span", "cdx-tag cdx-warn", "deprecated"));
       mid.appendChild(top);
       r.setAttribute("aria-label", [].map.call(top.querySelectorAll("span"), function (n) { return n.textContent; }).join(", ") + ": open settings");
       mid.appendChild(el("div", "cdx-ldesc", ext.description || "No description."));
@@ -890,15 +893,17 @@
         ins.appendChild(inp); ins.appendChild(go);
         panel.appendChild(ins);
         var cat = el("div", "cdx-lrows");
+        var offered = Array.isArray(market) ? market.filter(function (x) { return !x.deprecated || x.installed; }) : [];
         if (market === "loading") cat.appendChild(empty("Loading the catalog..."));
         else if (marketErr) cat.appendChild(empty("Could not load the catalog", marketErr, "Try again", function () { loadMarket(); draw(); }));
-        else if (!market.length) cat.appendChild(empty("The catalog is empty", "You can still install from a URL or a zip."));
-        else market.forEach(function (x) {
+        else if (!offered.length) cat.appendChild(empty("The catalog is empty", "You can still install from a URL or a zip."));
+        else offered.forEach(function (x) {
           var r = el("div", "cdx-lrow cdx-static");
           var t = el("div", "cdx-lmid");
           var top = el("div", "cdx-ltop");
           top.appendChild(el("span", "cdx-name", label(x)));
           top.appendChild(el("span", "cdx-ver", (x.version || "") + (x.author ? " by " + x.author : "")));
+          if (x.deprecated) top.appendChild(el("span", "cdx-tag cdx-warn", "deprecated"));
           t.appendChild(top);
           if (x.description) t.appendChild(el("div", "cdx-ldesc", x.description));
           var same = x.installed && x.installed === x.version;
@@ -1017,6 +1022,13 @@
       panel.appendChild(el("div", "cdx-pdesc cdx-long", ext.details || ext.description || "No description."));
       if (ext.authors && ext.authors.length) panel.appendChild(el("div", "cdx-sub", "By " + ext.authors.join(", ")));
 
+      if (deprecation(ext)) {
+        var old = el("div", "cdx-banner"), why = el("div", "cdx-pvtxt");
+        why.appendChild(el("div", "cdx-st-title", "Deprecated"));
+        why.appendChild(el("div", "cdx-desc cdx-long", deprecation(ext)));
+        old.appendChild(why);
+        panel.appendChild(old);
+      }
       if (ext.pending) panel.appendChild(el("div", "cdx-banner", "Restart Claude to apply this change."));
       if (ext.state === "blocked") {
         var ask = el("div", "cdx-banner cdx-inask");

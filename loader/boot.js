@@ -378,6 +378,7 @@ const repoOf = (m) => {
 const tagsOf = (m) => (Array.isArray(m.tags) ? m.tags : []).filter((t) => typeof t === "string" && t.trim()).map((t) => t.trim().slice(0, 24)).slice(0, 6);
 const titleOf = (m) => (typeof m.title === "string" && m.title.trim().slice(0, 60)) || undefined; // readable name; "name" stays the id
 const detailsOf = (m) => (typeof m.details === "string" && m.details.trim().slice(0, 2000)) || undefined; // the fuller text behind "description"
+const deprecatedOf = (m) => (typeof m.deprecated === "string" && m.deprecated.trim().slice(0, 2000)) || undefined; // why it is deprecated
 const authorsOf = (m) => (Array.isArray(m.author) ? m.author : m.author ? [m.author] : []).map((a) => String(a).slice(0, 40)).slice(0, 8);
 const entryOf = (name) => { const e = discover().find((x) => x.name === name); if (!e) throw new Error("unknown extension " + name); return e; };
 cdx.api = {
@@ -397,7 +398,7 @@ cdx.api = {
         const st = cdx.status[name] || { state: "disabled" };
         const h = enabled.has(name) ? health.worst(name) : null;
         return {
-          name, title: titleOf(m), version: m.version, description: m.description, details: detailsOf(m), core: !!m.core, origin: e.origin,
+          name, title: titleOf(m), version: m.version, description: m.description, details: detailsOf(m), deprecated: deprecatedOf(m), core: !!m.core, origin: e.origin,
           authors: authorsOf(m), tags: tagsOf(m), favorite: (cfg.favorites || []).includes(name),
           repository: repoOf(m),
           hasSaved: !!cfg[name] && Object.keys(cfg[name]).length > 0,
@@ -575,7 +576,7 @@ cdx.api = {
       .filter((x) => x && NAME_RE.test(x.name || "") && /^https:\/\//i.test(x.url || "") && /^[a-f0-9]{64}$/i.test(x.sha256 || ""))
       .map((x) => {
         const e = have.get(x.name);
-        return { name: x.name, title: titleOf(x), version: x.version, description: x.description, details: detailsOf(x), author: x.author, changelog: String(x.changelog || "").slice(0, 500), tags: tagsOf(x), url: x.url, sha256: x.sha256,
+        return { name: x.name, title: titleOf(x), version: x.version, description: x.description, details: detailsOf(x), deprecated: deprecatedOf(x), author: x.author, changelog: String(x.changelog || "").slice(0, 500), tags: tagsOf(x), url: x.url, sha256: x.sha256,
           installed: e ? e.m.version || "unknown" : null, bundled: !!e && e.origin === "bundled" };
       });
   },
