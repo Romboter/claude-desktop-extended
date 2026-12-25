@@ -1,0 +1,76 @@
+# claude-desktop-extended
+
+Claude Desktop with extensions. One extension per feature, and as little change to the app as possible.
+
+- **Windows:** x64, ARM64
+- **Linux:** amd64, arm64 (`.deb`)
+
+Not affiliated with Anthropic. Releases contain none of Anthropic's app: you get it from Anthropic, and this adds to a copy on your PC.
+
+## Install
+
+### Windows
+
+Paste into PowerShell. No admin rights needed.
+
+```powershell
+irm https://github.com/Romboter/claude-desktop-extended/releases/latest/download/install.ps1 | iex
+```
+
+It downloads Claude from Anthropic, adds the extensions and makes a **Claude Extended** shortcut in the Start menu.
+
+1. Quit the official Claude app.
+2. Start **Claude Extended**.
+
+Your sessions are already there. Only one of the two apps can run at a time.
+
+| To… | Do this |
+|---|---|
+| update | click **Relaunch to update** when it appears |
+| uninstall | delete `%LOCALAPPDATA%\Programs\Claude Extended Patched` and the shortcut. Your data is kept |
+| check a download | `gh attestation verify <file> --repo Romboter/claude-desktop-extended` |
+
+**Had the older zip version?** Uninstall it first: `Install.cmd -Uninstall` from its unzipped folder.
+
+**Windows may block it.** The program is not code-signed, and Smart App Control blocks unsigned programs.
+
+### Linux (Debian or Ubuntu)
+
+1. Install Anthropic's official `claude-desktop` package.
+2. Download the `.deb` from the [`linux` release](https://github.com/Romboter/claude-desktop-extended/releases/tag/linux). Not sure which? Run `dpkg --print-architecture`.
+3. Install it:
+
+   ```bash
+   sudo apt install ./claude-desktop-extended_*.deb
+   ```
+
+Start **Claude Extended** from your app menu. The official app stays as it was.
+
+| To… | Do this |
+|---|---|
+| update | `sudo apt update && sudo apt upgrade` |
+| uninstall | `sudo apt remove claude-desktop-extended` |
+
+## Extensions
+
+Find them in **Settings → Extensions**.
+
+Core features are built in. Everything else lives in a separate catalog repo, `claude-desktop-extended-extensions`, so a broken extension never holds up a release.
+
+> The catalog is private for now, so **Browse catalog** does not work yet.
+
+## More docs
+
+| I want to… | Read |
+|---|---|
+| write an extension | [writing-extensions.md](docs/writing-extensions.md) |
+| look up a manifest field | [extension-format.md](docs/extension-format.md) |
+| understand the loader | [how-it-works.md](docs/how-it-works.md) |
+| build or run the Linux package | [linux.md](docs/linux.md) |
+| publish a release | [release-watch.md](docs/release-watch.md) |
+
+## Credits and licence
+
+MIT, see `LICENSE`.
+
+Parts of the Settings panel, `loader/profile.js` and `build/asar-integrity.js` come from [claude-desktop-extra](https://github.com/patrickjaja/claude-desktop-extra) by Patrick Jaja and its Windows build by stratosjl.
