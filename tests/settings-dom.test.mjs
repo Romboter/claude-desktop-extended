@@ -237,7 +237,7 @@ const DRIVER = String.raw`
     await sleep(300);
     var panel = document.querySelector(".cdbx-panel");
     ok(!!panel, "panel mounted after click");
-    ok(panel && /hello/.test(panel.textContent) && /failed/.test(panel.textContent), "panel lists extensions and flags failed ones");
+    ok(panel && /hello/.test(panel.textContent) && /not working/.test(panel.textContent), "panel lists extensions and flags failed ones");
     ok(panel && /Restart Claude/.test(panel.textContent), "restart banner shown when a restart is pending");
     ok(panel && panel.querySelectorAll("button[role=switch]").length >= 3, "every extension has a switch");
     ok(panel && !/Count/.test(panel.textContent) && !panel.querySelector(".cdx-set"), "settings stay hidden until a row is opened");

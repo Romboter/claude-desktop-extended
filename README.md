@@ -17,6 +17,8 @@ Paste into PowerShell. No admin rights needed.
 irm https://github.com/Romboter/claude-desktop-extended/releases/latest/download/install.ps1 | iex
 ```
 
+**Windows may block it.** The program is not code-signed, and Smart App Control blocks unsigned programs.
+
 It downloads Claude from Anthropic, adds the extensions and makes a **Claude Extended** shortcut in the Start menu.
 
 1. Quit the official Claude app.
@@ -31,8 +33,6 @@ Your sessions are already there. Only one of the two apps can run at a time.
 | check a download | `gh attestation verify <file> --repo Romboter/claude-desktop-extended` |
 
 **Had the older zip version?** Uninstall it first: `Install.cmd -Uninstall` from its unzipped folder.
-
-**Windows may block it.** The program is not code-signed, and Smart App Control blocks unsigned programs.
 
 ### Linux (Debian or Ubuntu)
 

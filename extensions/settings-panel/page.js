@@ -73,6 +73,11 @@
 
   // --- tiny DOM helpers ----------------------------------------------------
 
+  // Electron wraps a failed call's message in its own plumbing; show only what went wrong.
+  function msg(e) {
+    return String((e && e.message) || e).replace(/^Error invoking remote method '[^']*': (\w*Error: )?/, "");
+  }
+
   function el(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -553,7 +558,7 @@
     function done() { node.remove(); bridge("noticeDone", b.name, b.key); }
     if (!b.core) button("Turn off", function () {
       bridge("setEnabled", b.name, false).then(function (r) { done(); if (r && r.restart) toast("Restart Claude to finish turning " + b.name + " off."); },
-        function (e) { toast(String((e && e.message) || e), true); });
+        function (e) { toast(msg(e), true); });
     });
     button("Copy report", function () {
       bridge("diagnostics").then(function (text) { return navigator.clipboard.writeText(text); })
@@ -596,9 +601,20 @@
       var args = ["settings-panel", channel].concat([].slice.call(arguments, 1));
       return window.cdx && window.cdx.invoke ? window.cdx.invoke.apply(window.cdx, args) : Promise.reject(new Error("no cdx bridge"));
     }
-    function fail(e) { clear(panel); panel.appendChild(el("h1", "", "Extensions")); panel.appendChild(el("div", "cdx-err", String((e && e.message) || e))); }
+    function empty(title, detail, label, fn) { // a centred message with the one thing to do about it
+      var box = el("div", "cdx-empty");
+      box.appendChild(el("div", "cdx-name", title));
+      if (detail) box.appendChild(el("div", "cdx-desc", detail));
+      if (label) { var b = el("button", "cdx-btn", label); b.addEventListener("click", fn); box.appendChild(b); }
+      return box;
+    }
+    function fail(e) { clear(panel); panel.appendChild(el("h1", "", "Extensions")); panel.appendChild(empty("Could not load your extensions", msg(e), "Try again", function () { refresh(); })); }
+    function loadMarket() {
+      market = "loading"; marketErr = null;
+      call("catalog").then(function (l) { market = l; draw(); }, function (e) { market = []; marketErr = msg(e); draw(); });
+    }
     function refresh() { return call("list").then(function (d) { data = d; draw(); }, fail); }
-    function change(promise) { promise.then(refresh, function (e) { toast(String((e && e.message) || e), true); refresh(); }); }
+    function change(promise) { promise.then(refresh, function (e) { toast(msg(e), true); refresh(); }); }
 
     // The native dropdown list paints its own background; give it the page's colors or it comes out white on white.
     function themed(sel) {
@@ -636,7 +652,7 @@
         ab.addEventListener("click", function () {
           if (spec.confirm && !armed) { armed = true; ab.textContent = "Click again to confirm"; timer = setTimeout(function () { armed = false; ab.textContent = idle; }, 4000); return; }
           clearTimeout(timer); armed = false; ab.textContent = idle;
-          window.cdx.invoke(ext.name, String(spec.channel)).then(function (r) { toast((r && r.message) || "Done"); }, function (e) { toast(String((e && e.message) || e), true); });
+          window.cdx.invoke(ext.name, String(spec.channel)).then(function (r) { toast((r && r.message) || "Done"); }, function (e) { toast(msg(e), true); });
         });
         return ab;
       }
@@ -705,7 +721,7 @@
     function run(sha) {
       if (!typed.trim() || busy) return;
       busy = true; draw();
-      call("preview", typed.trim(), sha).then(function (m) { busy = false; staged = m; draw(); }, function (e) { busy = false; draw(); toast(String((e && e.message) || e), true); });
+      call("preview", typed.trim(), sha).then(function (m) { busy = false; staged = m; draw(); }, function (e) { busy = false; draw(); toast(msg(e), true); });
     }
     function toggle(ext) {
       var t = sw(ext.enabled, ext.core, (ext.enabled ? "Disable " : "Enable ") + ext.name, function (on) {
@@ -738,14 +754,14 @@
       if (data.restartPending) {
         var banner = el("div", "cdx-banner");
         banner.appendChild(el("span", "", "Restart Claude to apply these changes."));
-        var rb = el("button", "cdx-btn", "Restart now");
+        var rb = el("button", "cdx-btn cdx-primary", "Restart now");
         rb.addEventListener("click", function () { call("relaunch"); });
         banner.appendChild(rb);
         panel.appendChild(banner);
       }
       if (data.guard) {
         var gd = el("div", "cdx-banner cdx-guard");
-        gd.appendChild(el("span", "", "Claude did not finish starting " + data.guard.failedStarts + " times in a row, so " + data.guard.name + " was disabled. You can enable it again below."));
+        gd.appendChild(el("span", "", "Claude did not finish starting " + data.guard.failedStarts + " times in a row, so " + data.guard.name + " was switched off. You can switch it on again below."));
         var gb = el("button", "cdx-btn", "Dismiss");
         gb.addEventListener("click", function () { change(call("dismissGuard")); });
         gd.appendChild(gb);
@@ -753,19 +769,19 @@
       }
     }
     function stagedBanner() {
-      var pv = el("div", "cdx-banner cdx-ask cdx-pv");
+      var pv = el("div", "cdx-banner cdx-pv" + (staged.risky ? "" : " cdx-neutral"));
       var txt = el("div", "cdx-pvtxt");
       txt.appendChild(el("div", "cdx-name", staged.name + (staged.version ? " " + staged.version : "") + (staged.installed ? " (replaces " + staged.installed + ")" : "")));
       if (staged.description) txt.appendChild(el("div", "cdx-desc", staged.description));
-      if (staged.notes) txt.appendChild(el("div", "cdx-desc cdx-news", "What's new: " + staged.notes));
+      if (staged.notes) txt.appendChild(el("div", "cdx-desc", "What's new: " + staged.notes));
       if (staged.installed && staged.newKinds && staged.newKinds.length) txt.appendChild(el("div", "cdx-desc cdx-newkinds", "New in this version: " + staged.newKinds.join(", ") + (staged.newRisky.length ? ". This version can run code that " + staged.installed + " could not." : ".")));
       txt.appendChild(el("div", "cdx-desc", "Contains: " + (staged.kinds.join(", ") || "nothing runnable") + (staged.risky ? ". It can run code inside Claude: installing approves it, so switching it on needs no second prompt." : ".")));
       txt.appendChild(el("div", "cdx-desc", "From " + staged.source + " (sha256 " + staged.sha256.slice(0, 12) + ")"));
       pv.appendChild(txt);
-      var yes2 = el("button", "cdx-btn", "Install"), no2 = el("button", "cdx-btn", "Cancel");
+      var yes2 = el("button", "cdx-btn cdx-primary", "Install"), no2 = el("button", "cdx-btn", "Cancel");
       yes2.addEventListener("click", function () {
         var id = staged.id; staged = null; typed = "";
-        call("install", id).then(function () { toast("Installed. Switch it on in the list."); tab = "inst"; loadUpdates(true, function () { if (data) draw(); }); return refresh(); }, function (e) { toast(String((e && e.message) || e), true); refresh(); });
+        call("install", id).then(function () { toast("Installed. Switch it on in the list."); tab = "inst"; loadUpdates(true, function () { if (data) draw(); }); return refresh(); }, function (e) { toast(msg(e), true); refresh(); });
       });
       no2.addEventListener("click", function () { var id = staged.id; staged = null; call("discard", id); draw(); });
       pv.appendChild(yes2); pv.appendChild(no2);
@@ -795,11 +811,12 @@
       var top = el("div", "cdx-ltop");
       top.appendChild(el("span", "cdx-name", ext.name));
       if (ext.favorite) top.appendChild(icon(ICON_STAR_FILLED, "cdx-favmark"));
-      if (ext.state === "failed" || ext.state === "incompatible") top.appendChild(el("span", "cdx-tag cdx-st-" + ext.state, ext.state));
-      else if (ext.health) top.appendChild(el("span", "cdx-tag " + (ext.health === "broken" ? "cdx-st-failed" : "cdx-warn"), ext.health));
-      if (ext.state === "blocked" || (ext.needsApproval && ext.enabled)) top.appendChild(el("span", "cdx-tag cdx-st-blocked", "needs approval"));
+      if (ext.state === "incompatible") top.appendChild(el("span", "cdx-tag cdx-st-incompatible", "not compatible"));
+      else if (ext.state === "failed" || ext.health === "broken") top.appendChild(el("span", "cdx-tag cdx-st-failed", "not working"));
+      else if (ext.health === "degraded") top.appendChild(el("span", "cdx-tag cdx-warn", "partly working"));
+      if (ext.state === "blocked" || (ext.needsApproval && ext.enabled)) top.appendChild(el("span", "cdx-tag cdx-warn", "needs approval"));
       if (ext.pending) top.appendChild(el("span", "cdx-tag cdx-warn", "restart to apply"));
-      if (updates[ext.name]) top.appendChild(el("span", "cdx-tag cdx-upd", "update " + updates[ext.name].version));
+      if (updates[ext.name]) top.appendChild(el("span", "cdx-tag cdx-upd", updates[ext.name].version + " available"));
       mid.appendChild(top);
       mid.appendChild(el("div", "cdx-ldesc", ext.description || "No description."));
       r.appendChild(mid);
@@ -819,7 +836,7 @@
         if (f.size > 20 * 1024 * 1024) { toast("zip is over 20 MB", true); return; }
         busy = true; draw();
         f.arrayBuffer().then(function (buf) { return call("previewData", f.name, buf); })
-          .then(function (m) { busy = false; staged = m; draw(); }, function (err) { busy = false; draw(); toast(String((err && err.message) || err), true); });
+          .then(function (m) { busy = false; staged = m; draw(); }, function (err) { busy = false; draw(); toast(msg(err), true); });
       };
     }
     function listView() {
@@ -832,7 +849,7 @@
       var acts = el("div", "cdx-lacts");
       var zb = el("button", "cdx-btn", "Install from zip");
       zb.disabled = busy || !!staged;
-      zb.addEventListener("click", function () { call("pickZip").then(function (f) { if (f) { typed = f; run(); } }, function (e) { toast(String((e && e.message) || e), true); }); });
+      zb.addEventListener("click", function () { call("pickZip").then(function (f) { if (f) { typed = f; run(); } }, function (e) { toast(msg(e), true); }); });
       var ob = el("button", "cdx-btn", "Open folder");
       ob.addEventListener("click", function () { call("openFolder"); });
       acts.appendChild(zb); acts.appendChild(ob);
@@ -845,22 +862,17 @@
       var tabs = el("div", "cdx-tabs");
       [["inst", "Installed (" + user.length + ")"], ["browse", "Browse"]].forEach(function (t) {
         var b = el("button", "cdx-tabb" + (tab === t[0] ? " cdx-on" : ""), t[1]);
-        b.addEventListener("click", function () {
-          tab = t[0];
-          if (tab === "browse" && market === null) {
-            market = []; marketErr = null;
-            call("catalog").then(function (l) { market = l; draw(); }, function (e) { market = []; marketErr = String((e && e.message) || e); draw(); });
-          }
-          draw();
-        });
+        b.addEventListener("click", function () { tab = t[0]; draw(); });
         tabs.appendChild(b);
       });
       panel.appendChild(tabs);
 
       if (tab === "browse") {
+        if (market === null) loadMarket();
         var ins = el("div", "cdx-install");
         var inp = el("input", "cdx-in cdx-url");
         inp.placeholder = "GitHub repo URL, https .zip URL or full path of a .zip";
+        inp.setAttribute("aria-label", "Extension to install");
         inp.value = typed;
         inp.addEventListener("input", function () { typed = inp.value; });
         var go = el("button", "cdx-btn", busy ? "Working..." : "Preview");
@@ -870,31 +882,40 @@
         ins.appendChild(inp); ins.appendChild(go);
         panel.appendChild(ins);
         var cat = el("div", "cdx-lrows");
-        if (marketErr) cat.appendChild(el("div", "cdx-err", marketErr));
-        else if (market === null || !market.length) cat.appendChild(el("div", "cdx-desc cdx-none", market === null ? "" : "Loading catalog..."));
-        (market || []).forEach(function (x) {
+        if (market === "loading") cat.appendChild(empty("Loading the catalog..."));
+        else if (marketErr) cat.appendChild(empty("Could not load the catalog", marketErr, "Try again", function () { loadMarket(); draw(); }));
+        else if (!market.length) cat.appendChild(empty("The catalog is empty", "You can still install from a URL or a zip."));
+        else market.forEach(function (x) {
           var r = el("div", "cdx-lrow cdx-static");
           var t = el("div", "cdx-lmid");
-          t.appendChild(el("div", "cdx-name", x.name + " " + (x.version || "") + (x.author ? " by " + x.author : "")));
+          var top = el("div", "cdx-ltop");
+          top.appendChild(el("span", "cdx-name", x.name));
+          top.appendChild(el("span", "cdx-ver", (x.version || "") + (x.author ? " by " + x.author : "")));
+          t.appendChild(top);
           if (x.description) t.appendChild(el("div", "cdx-ldesc", x.description));
-          if (x.changelog) t.appendChild(el("div", "cdx-ldesc cdx-news", "New in " + x.version + ": " + x.changelog));
+          if (x.changelog) t.appendChild(el("div", "cdx-ldesc", "New in " + x.version + ": " + x.changelog));
           r.appendChild(t);
           var same = x.installed && x.installed === x.version;
-          var bt = el("button", "cdx-btn", x.bundled ? "Bundled" : same ? "Installed" : x.installed ? "Update" : "Install");
+          var bt = el("button", "cdx-btn", x.bundled ? "Built in" : same ? "Installed" : x.installed ? "Update" : "Install");
           bt.disabled = busy || !!staged || x.bundled || same;
           bt.addEventListener("click", function () { typed = x.url; run(x.sha256); });
           r.appendChild(bt);
           cat.appendChild(r);
         });
         panel.appendChild(cat);
+      } else if (!user.length) {
+        var none = el("div", "cdx-lrows");
+        none.appendChild(empty("No extensions yet", "Add one from the catalog, a URL or a zip.", "Browse extensions", function () { tab = "browse"; draw(); }));
+        panel.appendChild(none);
       } else {
         var bar = el("div", "cdx-bar");
         var q = el("input", "cdx-in cdx-search");
-        q.placeholder = "Search installed extensions"; q.value = query;
+        q.placeholder = "Search installed extensions"; q.value = query; q.setAttribute("aria-label", q.placeholder);
         var fsel = el("select", "cdx-in");
         [["all", "All"], ["on", "On"], ["off", "Off"], ["fav", "Favorites"], ["user", "User installed"], ["bad", "Needs attention"]].forEach(function (o) {
           var op = el("option", "", o[1]); op.value = o[0]; op.selected = filter === o[0]; fsel.appendChild(op);
         });
+        fsel.setAttribute("aria-label", "Show");
         themed(fsel);
         bar.appendChild(q); bar.appendChild(fsel);
         panel.appendChild(bar);
@@ -904,7 +925,7 @@
           clear(rowsBox);
           var list = user.filter(shown);
           list.sort(function (a, b) { return (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0) || a.name.localeCompare(b.name); });
-          if (!list.length) rowsBox.appendChild(el("div", "cdx-desc cdx-none", "No extensions match."));
+          if (!list.length) rowsBox.appendChild(empty("No extensions match"));
           list.forEach(function (ext) { rowsBox.appendChild(rowFor(ext)); });
         };
         q.addEventListener("input", function () { query = q.value; fill(); });
@@ -932,9 +953,9 @@
       panel.appendChild(tools);
       var tf = el("div", "cdx-meta cdx-tools");
       tf.appendChild(sw(!!data.trustFolder, false, "Trust my extensions folder", function (on) {
-        call("setTrustFolder", on).then(function (r) { toast(on ? "Hand-copied extensions are trusted." + (r && r.restart ? " Restart to load blocked ones." : "") : "Approval is required again."); return refresh(); }, function (e) { toast(String((e && e.message) || e), true); refresh(); });
+        call("setTrustFolder", on).then(function (r) { toast(on ? "Hand-copied extensions are trusted." + (r && r.restart ? " Restart to load blocked ones." : "") : "Approval is required again."); return refresh(); }, function (e) { toast(msg(e), true); refresh(); });
       }));
-      tf.appendChild(el("span", "", " Trust everything in my extensions folder (for hand-copied dev extensions; skips approval)."));
+      tf.appendChild(el("span", "", "Trust my extensions folder: run hand-copied extensions without asking for approval (for development)."));
       panel.appendChild(tf);
       if (builtIn.length) panel.appendChild(el("div", "cdx-desc cdx-builtin", "Built in: " + builtIn.map(function (x) { return x.name + " " + (x.version || ""); }).join(", ") + ". These stay on."));
     }
@@ -964,7 +985,7 @@
       hacts.appendChild(roundBtn(icon(ext.favorite ? ICON_STAR_FILLED : ICON_STAR, ext.favorite ? "cdx-fav-on" : ""), "Favorite - pins it to the top of the list", function () { change(call("setFavorite", ext.name, !ext.favorite)); }));
       if (ext.repository) {
         var si = sourceIcon(ext.repository);
-        hacts.appendChild(roundBtn(si[0], "View source code" + (si[1] === "source" ? "" : " on " + si[1]), function () { call("openSource", ext.name).catch(function (e) { toast(String((e && e.message) || e), true); }); }));
+        hacts.appendChild(roundBtn(si[0], "View source code" + (si[1] === "source" ? "" : " on " + si[1]), function () { call("openSource", ext.name).catch(function (e) { toast(msg(e), true); }); }));
       }
       hacts.appendChild(toggle(ext));
       head.appendChild(hacts);
@@ -976,30 +997,34 @@
       if (ext.state === "blocked") {
         var ask = el("div", "cdx-banner cdx-inask");
         ask.appendChild(el("span", "", "This version can run code inside Claude (" + ext.kinds.join(", ") + ") beyond what you approved before. Only approve it if you trust where it came from."));
-        var yes = el("button", "cdx-btn", "Approve"), no = el("button", "cdx-btn", "Turn off");
+        var yes = el("button", "cdx-btn cdx-primary", "Approve"), no = el("button", "cdx-btn", "Turn off");
         yes.addEventListener("click", function () { change(call("setEnabled", ext.name, true, true)); });
         no.addEventListener("click", function () { change(call("setEnabled", ext.name, false)); });
         ask.appendChild(yes); ask.appendChild(no);
         panel.appendChild(ask);
       }
-      if (ext.error) {
-        panel.appendChild(el("div", "cdx-err cdx-perr", ext.error));
-        var fx = el("div", "cdx-meta");
-        var cp = el("button", "cdx-link", "Copy details");
+      if (ext.error && ext.state !== "blocked") { // blocked has its own card above
+        var soft = ext.health === "degraded" && ext.state !== "failed";
+        var bad = el("div", "cdx-banner" + (soft ? "" : " cdx-bad"));
+        var said = el("div", "cdx-pvtxt");
+        said.appendChild(el("div", "cdx-st-title", ext.state === "incompatible" ? "Not compatible" : soft ? "Partly working" : "Not working"));
+        said.appendChild(el("div", "cdx-desc cdx-perr", ext.error));
+        bad.appendChild(said);
+        var cp = el("button", "cdx-btn", "Copy details");
         cp.addEventListener("click", function () {
           var txt = ext.name + " " + (ext.version || "") + " (" + ext.origin + ") on Claude " + ext.appVersion + "\nstate: " + ext.state + "\n" + ext.error;
           navigator.clipboard.writeText(txt).then(function () { toast("Copied"); }, function () { toast("Could not copy", true); });
         });
-        fx.appendChild(cp);
-        panel.appendChild(fx);
+        bad.appendChild(cp);
+        panel.appendChild(bad);
       }
       if (updates[ext.name]) {
         var u = updates[ext.name], ur = el("div", "cdx-banner cdx-inask");
         var ut = el("div", "cdx-pvtxt");
         ut.appendChild(el("div", "cdx-name", "Update to " + u.version));
-        if (u.changelog) ut.appendChild(el("div", "cdx-desc cdx-news", u.changelog));
+        if (u.changelog) ut.appendChild(el("div", "cdx-desc", u.changelog));
         ur.appendChild(ut);
-        var ub = el("button", "cdx-btn cdx-up", "Update");
+        var ub = el("button", "cdx-btn cdx-primary", "Update");
         ub.disabled = busy || !!staged;
         ub.addEventListener("click", function () { detail = null; tab = "browse"; typed = u.url; run(u.sha256); });
         ur.appendChild(ub);
@@ -1012,7 +1037,7 @@
         var slot = el("div", "cdx-slot");
         try {
           custom(slot, { ext: ext, toast: toast, invoke: function () { return window.cdx.invoke.apply(window.cdx, [ext.name].concat([].slice.call(arguments))); } });
-        } catch (e) { slot.appendChild(el("div", "cdx-err", "This extension's settings could not be drawn: " + String((e && e.message) || e))); }
+        } catch (e) { slot.appendChild(el("div", "cdx-err", "This extension's settings could not be drawn: " + msg(e))); }
         panel.appendChild(slot);
       }
 
@@ -1046,7 +1071,7 @@
       if (removing === ext.name) {
         var rm = el("div", "cdx-banner cdx-inask");
         rm.appendChild(el("span", "", "Remove " + ext.name + " and its saved settings? This deletes its folder."));
-        var rmy = el("button", "cdx-btn", "Remove"), rmn = el("button", "cdx-btn", "Cancel");
+        var rmy = el("button", "cdx-btn cdx-danger", "Remove"), rmn = el("button", "cdx-btn", "Cancel");
         rmy.addEventListener("click", function () { removing = null; detail = null; change(call("uninstall", ext.name)); });
         rmn.addEventListener("click", function () { removing = null; draw(); });
         rm.appendChild(rmy); rm.appendChild(rmn);
@@ -1063,6 +1088,7 @@
     window.addEventListener("cdx-settings-pages", function () { if (panel.isConnected && data && detail) draw(); });
     clear(panel);
     panel.appendChild(el("h1", "", "Extensions"));
+    panel.appendChild(empty("Loading..."));
     refresh();
     loadUpdates(false, function () { if (data) draw(); });
   }
@@ -1448,7 +1474,7 @@
     toastNode.textContent = message;
     if (action) {
       var ab = el("button", "cdx-link", action.label);
-      ab.style.cssText = "margin-left:10px;color:#fff;font-weight:600";
+      ab.style.cssText = "margin-left:10px;font-weight:600";
       ab.addEventListener("click", function () { toastNode.className = "cdbx-toast"; action.fn(); });
       toastNode.appendChild(ab);
     }
@@ -1601,7 +1627,7 @@
       : findPane(mounted.dialog, mounted.container, mounted.rows);
     if (!pane) {
       diag("no-pane", "[ExtraSettings] found the settings nav but no content pane to take over - Extra is inert in this modal");
-      toast("This settings dialog has an unexpected layout - use Ctrl+Shift+T for themes.", true);
+      toast("Claude's Settings layout has changed, so the Extensions page cannot open. Check for an update.", true);
       return;
     }
     if (!mounted.panel) {

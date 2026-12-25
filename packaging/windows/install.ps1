@@ -19,8 +19,9 @@
     $dl = Join-Path $root 'download'
     New-Item -ItemType Directory -Force $dl | Out-Null
 
+    Write-Host 'Claude Desktop Extended'
+    Write-Host 'Downloading the installer...'
     foreach ($name in $patcher, $payload, "$payload.sig") {
-        Write-Host "downloading $name"
         Invoke-WebRequest -UseBasicParsing "$base/$name" -OutFile (Join-Path $dl $name)
     }
     # the patcher checks the payload's signature; this checks the patcher
@@ -32,8 +33,10 @@
 
     $app = Join-Path $root 'app'
     $verb = if (Test-Path $app) { 'update' } else { 'install' }
+    if ($verb -eq 'install') { Write-Host 'Installing. This downloads Claude from Anthropic and takes a few minutes...' }
+    else { Write-Host 'Updating...' }
     & $exe $verb $root (Join-Path $dl $payload)
-    if ($LASTEXITCODE -ne 0) { throw "$verb failed" }
+    if ($LASTEXITCODE -ne 0) { throw "The $verb did not finish; the reason is above. Quit Claude Extended if it is open, then run the command again." }
 
     if (-not $env:CDX_NO_SHORTCUT) {
         $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Claude Extended.lnk'
@@ -42,5 +45,6 @@
         $lnk.WorkingDirectory = $app
         $lnk.Save()
     }
-    Write-Host 'Done. Start Claude Extended from the Start Menu.'
+    $where = if ($env:CDX_NO_SHORTCUT) { Join-Path $app 'claude.exe' } else { 'the Start menu' }
+    Write-Host "Done. Quit the official Claude app, then start Claude Extended from $where." -ForegroundColor Green
 }
