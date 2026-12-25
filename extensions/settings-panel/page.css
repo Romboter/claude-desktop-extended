@@ -32,13 +32,13 @@
 .cdx-btn:disabled { opacity: .45; cursor: default; }
 .cdx-primary, .cdx-primary:hover:not(:disabled) { background: var(--x-accent); border-color: var(--x-accent); color: var(--x-on-accent); }
 .cdx-primary:hover:not(:disabled) { filter: brightness(1.08); }
-.cdx-link { border: 0; background: none; color: inherit; padding: 0; cursor: pointer; font: inherit; font-size: 12px; text-decoration: underline; opacity: .8; }
+.cdx-link { border: 0; background: none; color: inherit; padding: 4px 0; cursor: pointer; font: inherit; font-size: 12px; text-decoration: underline; opacity: .8; }
 .cdx-link:hover:not(:disabled) { opacity: 1; }
 .cdx-link:disabled { opacity: .4; cursor: default; }
 .cdx-btn.cdx-danger, .cdx-link.cdx-danger { color: var(--x-bad, #d14343); }
 .cdx-in { background: transparent; color: inherit; border: 1px solid var(--x-border, rgba(128,128,128,.4)); border-radius: 6px; padding: 5px 10px; min-width: 120px; font: inherit; }
 .cdbx-panel :is(button, input, select, textarea, .cdx-lrow):focus-visible { outline: 2px solid var(--x-accent); outline-offset: 1px; }
-.cdx-sw { flex: none; width: 36px; height: 20px; border-radius: 10px; border: 0; background: rgba(128,128,128,.45); position: relative; cursor: pointer; padding: 0; }
+.cdx-sw { flex: none; width: 36px; height: 20px; border-radius: 10px; border: 0; background: #8a8a8a; position: relative; cursor: pointer; padding: 0; }
 .cdx-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: left .12s; }
 .cdx-sw[aria-checked="true"] { background: var(--x-accent, #257de0); }
 .cdx-sw[aria-checked="true"]::after { left: 18px; }
@@ -78,7 +78,6 @@
 .cdx-lrow:hover { background: var(--x-hover); }
 .cdx-lrow.cdx-static { cursor: default; }
 .cdx-lrow.cdx-static:hover { background: none; }
-.cdx-lrow.cdx-off .cdx-lmid { opacity: .7; }
 .cdx-lmid { flex: 1; min-width: 0; }
 .cdx-ltop { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cdx-ldesc { color: var(--x-muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -108,7 +107,7 @@
 .cdx-scrow { position: relative; display: flex; align-items: center; }
 .cdx-scerr { color: var(--x-bad); font-size: 12px; line-height: 1.35; }
 .cdx-scbox .cdx-sc { padding-right: 28px; text-align: center; }
-.cdx-scx { position: absolute; right: 6px; border: 0; background: none; color: inherit; opacity: .6; cursor: pointer; font-size: 12px; line-height: 1; padding: 2px 4px; }
+.cdx-scx { position: absolute; right: 2px; border: 0; background: none; color: inherit; opacity: .6; cursor: pointer; font-size: 12px; line-height: 1; min-width: 24px; min-height: 24px; }
 .cdx-scx:hover { opacity: 1; }
 
 /* footer */

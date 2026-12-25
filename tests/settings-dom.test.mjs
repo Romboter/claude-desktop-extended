@@ -262,8 +262,8 @@ const DRIVER = String.raw`
     ok(panel && /No extensions match/.test(panel.textContent), "search filters the grid");
     if (search) { search.value = ""; search.dispatchEvent(new Event("input")); }
     var sws = panel ? panel.querySelectorAll("button[role=switch]") : [];
-    ok(panel && !/(Enable|Disable) panel/.test(panel.innerHTML) && /Built in: panel/.test(panel.textContent), "core extension is left out of the grid and listed as built in");
-    var offSw = Array.prototype.filter.call(sws, function (b) { return /Enable alerts/.test(b.getAttribute("aria-label")); })[0];
+    ok(panel && !panel.querySelector('[role=switch][aria-label="panel"]') && /Built in: panel/.test(panel.textContent), "core extension is left out of the grid and listed as built in");
+    var offSw = Array.prototype.filter.call(sws, function (b) { return b.getAttribute("aria-label") === "alerts"; })[0];
     if (offSw) { offSw.click(); await sleep(200); ok(window.__calls.some(function (c) { return c[0] === "setEnabled" && c[1] === "alerts" && c[2] === true; }), "clicking a switch calls setEnabled with the new state"); }
     var rows = document.querySelectorAll("[role=dialog] nav li button");
     var other = Array.prototype.filter.call(rows, function (b) { return !b.closest(".cdbx-item"); })[0];

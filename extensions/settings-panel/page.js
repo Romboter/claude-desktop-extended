@@ -78,6 +78,10 @@
     return String((e && e.message) || e).replace(/^Error invoking remote method '[^']*': (\w*Error: )?/, "");
   }
 
+  var KINDS = { page: "scripts in Claude's pages", main: "code in the app itself", patches: "changes to the app's code",
+    preload: "a script that loads before each page", assets: "changes to the app's files", css: "styling" };
+  function words(kinds) { return kinds.map(function (k) { return KINDS[k] || k; }).join(", "); }
+
   function el(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -724,11 +728,11 @@
       call("preview", typed.trim(), sha).then(function (m) { busy = false; staged = m; draw(); }, function (e) { busy = false; draw(); toast(msg(e), true); });
     }
     function toggle(ext) {
-      var t = sw(ext.enabled, ext.core, (ext.enabled ? "Disable " : "Enable ") + ext.name, function (on) {
+      var t = sw(ext.enabled, ext.core, ext.name, function (on) {
         // Turning it on is the consent: say what it can do, with a few seconds to undo.
         if (on && ext.needsApproval) {
           change(call("setEnabled", ext.name, true, true));
-          toast(ext.name + " can run code inside Claude (" + ext.kinds.join(", ") + ").", false, { label: "Undo", fn: function () { change(call("setEnabled", ext.name, false)); } });
+          toast(ext.name + " can run code inside Claude: " + words(ext.kinds) + ".", false, { label: "Undo", fn: function () { change(call("setEnabled", ext.name, false)); } });
           return;
         }
         change(call("setEnabled", ext.name, on));
@@ -761,7 +765,7 @@
       }
       if (data.guard) {
         var gd = el("div", "cdx-banner cdx-guard");
-        gd.appendChild(el("span", "", "Claude did not finish starting " + data.guard.failedStarts + " times in a row, so " + data.guard.name + " was switched off. You can switch it on again below."));
+        gd.appendChild(el("span", "", "Claude did not finish starting " + data.guard.failedStarts + " times in a row, so " + data.guard.name + " was turned off. You can turn it on again below."));
         var gb = el("button", "cdx-btn", "Dismiss");
         gb.addEventListener("click", function () { change(call("dismissGuard")); });
         gd.appendChild(gb);
@@ -774,14 +778,14 @@
       txt.appendChild(el("div", "cdx-name", staged.name + (staged.version ? " " + staged.version : "") + (staged.installed ? " (replaces " + staged.installed + ")" : "")));
       if (staged.description) txt.appendChild(el("div", "cdx-desc", staged.description));
       if (staged.notes) txt.appendChild(el("div", "cdx-desc", "What's new: " + staged.notes));
-      if (staged.installed && staged.newKinds && staged.newKinds.length) txt.appendChild(el("div", "cdx-desc cdx-newkinds", "New in this version: " + staged.newKinds.join(", ") + (staged.newRisky.length ? ". This version can run code that " + staged.installed + " could not." : ".")));
-      txt.appendChild(el("div", "cdx-desc", "Contains: " + (staged.kinds.join(", ") || "nothing runnable") + (staged.risky ? ". It can run code inside Claude: installing approves it, so switching it on needs no second prompt." : ".")));
+      if (staged.installed && staged.newKinds && staged.newKinds.length) txt.appendChild(el("div", "cdx-desc cdx-newkinds", "New in this version: " + words(staged.newKinds) + (staged.newRisky.length ? ". This version can run code that " + staged.installed + " could not." : ".")));
+      txt.appendChild(el("div", "cdx-desc", "Contains: " + (words(staged.kinds) || "nothing runnable") + (staged.risky ? ". It can run code inside Claude: installing approves it, so turning it on needs no second prompt." : ".")));
       txt.appendChild(el("div", "cdx-desc", "From " + staged.source + " (sha256 " + staged.sha256.slice(0, 12) + ")"));
       pv.appendChild(txt);
       var yes2 = el("button", "cdx-btn cdx-primary", "Install"), no2 = el("button", "cdx-btn", "Cancel");
       yes2.addEventListener("click", function () {
         var id = staged.id; staged = null; typed = "";
-        call("install", id).then(function () { toast("Installed. Switch it on in the list."); tab = "inst"; loadUpdates(true, function () { if (data) draw(); }); return refresh(); }, function (e) { toast(msg(e), true); refresh(); });
+        call("install", id).then(function () { toast("Installed. Turn it on in the list."); tab = "inst"; loadUpdates(true, function () { if (data) draw(); }); return refresh(); }, function (e) { toast(msg(e), true); refresh(); });
       });
       no2.addEventListener("click", function () { var id = staged.id; staged = null; call("discard", id); draw(); });
       pv.appendChild(yes2); pv.appendChild(no2);
@@ -803,7 +807,6 @@
       var r = el("div", "cdx-lrow" + (ext.enabled ? "" : " cdx-off"));
       r.tabIndex = 0;
       r.setAttribute("role", "button");
-      r.setAttribute("aria-label", ext.name + " settings");
       var open = function () { detail = ext.name; draw(); };
       r.addEventListener("click", open);
       r.addEventListener("keydown", function (e) { if (e.target === r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(); } });
@@ -818,6 +821,7 @@
       if (ext.pending) top.appendChild(el("span", "cdx-tag cdx-warn", "restart to apply"));
       if (updates[ext.name]) top.appendChild(el("span", "cdx-tag cdx-upd", updates[ext.name].version + " available"));
       mid.appendChild(top);
+      r.setAttribute("aria-label", [].map.call(top.querySelectorAll("span"), function (n) { return n.textContent; }).join(", ") + ": open settings");
       mid.appendChild(el("div", "cdx-ldesc", ext.description || "No description."));
       r.appendChild(mid);
       r.appendChild(toggle(ext));
@@ -844,7 +848,7 @@
       var head = el("div", "cdx-lhead");
       var ttl = el("div");
       ttl.appendChild(el("h1", "", "Extensions"));
-      ttl.appendChild(el("div", "cdx-sub", "Add features to Claude. Each one can be switched off."));
+      ttl.appendChild(el("div", "cdx-sub", "Add features to Claude. Each one can be turned off."));
       head.appendChild(ttl);
       var acts = el("div", "cdx-lacts");
       var zb = el("button", "cdx-btn", "Install from zip");
@@ -862,6 +866,7 @@
       var tabs = el("div", "cdx-tabs");
       [["inst", "Installed (" + user.length + ")"], ["browse", "Browse"]].forEach(function (t) {
         var b = el("button", "cdx-tabb" + (tab === t[0] ? " cdx-on" : ""), t[1]);
+        b.setAttribute("aria-pressed", String(tab === t[0]));
         b.addEventListener("click", function () { tab = t[0]; draw(); });
         tabs.appendChild(b);
       });
@@ -943,7 +948,7 @@
         call("diagnostics").then(function (t) { return navigator.clipboard.writeText(t); }).then(function () { toast("Diagnostics copied"); }, function () { toast("Could not copy", true); });
       });
       var anyOn = user.some(function (x) { return x.enabled; });
-      var all = el("button", "cdx-link", confirmAll ? "Really switch all off?" : "Switch all off");
+      var all = el("button", "cdx-link", confirmAll ? "Really turn all off?" : "Turn all off");
       all.disabled = !anyOn;
       all.addEventListener("click", function () {
         if (!confirmAll) { confirmAll = true; draw(); setTimeout(function () { if (confirmAll) { confirmAll = false; draw(); } }, 4000); return; }
@@ -996,7 +1001,7 @@
       if (ext.pending) panel.appendChild(el("div", "cdx-banner", "Restart Claude to apply this change."));
       if (ext.state === "blocked") {
         var ask = el("div", "cdx-banner cdx-inask");
-        ask.appendChild(el("span", "", "This version can run code inside Claude (" + ext.kinds.join(", ") + ") beyond what you approved before. Only approve it if you trust where it came from."));
+        ask.appendChild(el("span", "", "This version can do more than you approved before. It has " + words(ext.kinds) + ". Only approve it if you trust where it came from."));
         var yes = el("button", "cdx-btn cdx-primary", "Approve"), no = el("button", "cdx-btn", "Turn off");
         yes.addEventListener("click", function () { change(call("setEnabled", ext.name, true, true)); });
         no.addEventListener("click", function () { change(call("setEnabled", ext.name, false)); });
@@ -1043,14 +1048,16 @@
 
       panel.appendChild(el("h2", "cdx-h2", "Settings"));
       if (!ext.settings.length && !(typeof custom === "function" && ext.enabled)) panel.appendChild(el("div", "cdx-desc cdx-nosets", "There are no settings for this extension."));
-      else if (!ext.enabled && ext.settings.length) panel.appendChild(el("div", "cdx-desc cdx-nosets", "Switch it on to change its settings."));
+      else if (!ext.enabled && ext.settings.length) panel.appendChild(el("div", "cdx-desc cdx-nosets", "Changes apply when you turn it on."));
       ext.settings.forEach(function (spec) {
         var r = el("div", spec.type === "textarea" ? "cdx-set cdx-set-wide" : "cdx-set");
         var lab = el("div", "cdx-setlab");
         lab.appendChild(el("div", "cdx-setname", spec.label || spec.key));
         if (spec.help) lab.appendChild(el("div", "cdx-desc", spec.help));
         r.appendChild(lab);
-        r.appendChild(control(ext, spec));
+        var c = control(ext, spec), field = c.matches("input,select,textarea") ? c : c.querySelector("input");
+        if (field) field.setAttribute("aria-label", spec.label || spec.key);
+        r.appendChild(c);
         panel.appendChild(r);
       });
       var manage = el("div", "cdx-meta cdx-manage");
@@ -1469,6 +1476,7 @@
   function toast(message, bad, action) { // action: {label, fn} adds an Undo-style button
     if (!toastNode) {
       toastNode = el("div", "cdbx-toast");
+      toastNode.setAttribute("role", "status");
       document.body.appendChild(toastNode);
     }
     toastNode.textContent = message;
