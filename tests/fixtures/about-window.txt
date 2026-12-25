@@ -1,0 +1,2 @@
+// Stand-in with the shape the about-version rule targets; not the app's code.
+function about(){let u=li(process.version,l,c);return u}

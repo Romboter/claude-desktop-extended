@@ -1,0 +1,20 @@
+{
+  "name": "about-version",
+  "version": "0.2.0",
+  "description": "Adds \"\u00b7 Extended\" to the version line of the About window, so you can tell this build from stock Claude.",
+  "author": "Romboter",
+  "tags": [
+    "Appearance"
+  ],
+  "main": "main.js",
+  "assets": [
+    {
+      "scheme": "claude-ui",
+      "match": "^/about_window/assets/AboutWindow-[^/]*\\.js$",
+      "find": "([\\w$]+)=([\\w$]+)\\(process\\.version,",
+      "replace": "$1=$2(process.version+\" \\u00b7 Extended\",",
+      "count": 1
+    }
+  ],
+  "core": true
+}

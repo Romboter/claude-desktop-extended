@@ -1,0 +1,18 @@
+{
+  "name": "update-button",
+  "version": "0.1.0",
+  "description": "Shows the Relaunch to update button as soon as an update is downloaded, without the app's usual wait.",
+  "author": "Romboter",
+  "tags": [
+    "Updates"
+  ],
+  "patches": [
+    {
+      "target": "index.chunk-*.js",
+      "find": "bannerDelayed:[\\w$]+===[\\w$]+\\.Ready&&[\\w$]+\\([\\w$]+\\.version\\)",
+      "replace": "bannerDelayed:!1",
+      "count": 1
+    }
+  ],
+  "core": true
+}
