@@ -1,0 +1,18 @@
+{
+  "name": "linux-updates",
+  "version": "0.1.0",
+  "description": "Stops the app offering Anthropic's official package as an update over this build. Updates come from this project's apt repository.",
+  "author": "Romboter",
+  "tags": [
+    "Updates"
+  ],
+  "patches": [
+    {
+      "target": "index.chunk-*.js",
+      "find": "(async function [\\w$]+\\(\\)\\{)(let [\\w$]+=process\\.arch===[\"`]arm64[\"`]\\?[\"`]arm64[\"`]:[\"`]amd64[\"`],[\\w$]+=await [\\w$]+\\.net\\.fetch\\(`\\$\\{[\\w$]+\\}/dists/stable/)",
+      "replace": "$1return null;$2",
+      "count": 1
+    }
+  ],
+  "core": true
+}

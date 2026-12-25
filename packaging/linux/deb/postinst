@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+BIN=/usr/lib/claude-desktop-extended/claude-desktop
+/usr/share/claude-desktop-extended/rebuild.sh
+ln -sfn "$BIN" /usr/bin/claude-desktop-extended
+# Anthropic's sandbox rule names its own folder, so the copy needs one too (Ubuntu 24.04+)
+if [ -f /etc/apparmor.d/abi/4.0 ]; then
+  printf 'abi <abi/4.0>,\ninclude <tunables/global>\n\nprofile claude-desktop-extended %s flags=(unconfined) {\n  userns,\n}\n' "$BIN" > /etc/apparmor.d/claude-desktop-extended
+  if command -v aa-enabled >/dev/null 2>&1 && aa-enabled --quiet 2>/dev/null; then apparmor_parser -r -W -T /etc/apparmor.d/claude-desktop-extended || true; fi
+fi

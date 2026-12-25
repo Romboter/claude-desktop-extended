@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+  rm -rf /usr/lib/claude-desktop-extended /usr/lib/claude-desktop-extended.new
+  rm -f /usr/bin/claude-desktop-extended /usr/share/applications/claude-desktop-extended.desktop /etc/apparmor.d/claude-desktop-extended
+fi
