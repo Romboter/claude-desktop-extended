@@ -1,0 +1,13 @@
+"use strict";
+const assert = require("assert");
+const h = require("../loader/health").create();
+assert.strictEqual(h.worst("x"), null);
+h.set("x", "1:page", "degraded", "no list");
+h.set("x", "2:script", "broken", "threw");
+assert.deepStrictEqual(h.worst("x"), { state: "broken", reason: "threw", crashed: true });
+h.drop("2:");
+assert.deepStrictEqual(h.worst("x"), { state: "degraded", reason: "no list", crashed: false });
+h.set("x", "1:page", "ok");
+assert.strictEqual(h.worst("x"), null);
+assert.throws(() => h.set("x", "main", "bad"), /health state/);
+console.log("health.test ok");

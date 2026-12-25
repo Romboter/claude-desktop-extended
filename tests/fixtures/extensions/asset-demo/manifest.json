@@ -1,0 +1,13 @@
+{
+  "name": "asset-demo",
+  "version": "0.0.1",
+  "assets": [
+    {
+      "match": "^/client-shell-v1\\.html$",
+      "find": "<head>",
+      "replace": "<head><!-- cdx -->",
+      "count": 1
+    }
+  ],
+  "description": "Test extension: rewrites an ion-dist page through the app:// handler."
+}

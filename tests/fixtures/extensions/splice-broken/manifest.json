@@ -1,0 +1,13 @@
+{
+  "name": "splice-broken",
+  "version": "0.0.1",
+  "patches": [
+    {
+      "target": "index.js",
+      "find": "THIS_ANCHOR_DOES_NOT_EXIST_\\d+",
+      "replace": "x",
+      "count": 1
+    }
+  ],
+  "description": "Test extension: an anchor that does not match, to show failure isolation."
+}

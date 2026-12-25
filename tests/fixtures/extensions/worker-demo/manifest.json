@@ -1,0 +1,14 @@
+{
+  "name": "worker-demo",
+  "version": "0.0.1",
+  "main": "main.js",
+  "patches": [
+    {
+      "target": "file-index-worker/fileIndexWorker.js",
+      "find": "^\"use strict\";",
+      "replace": "\"use strict\";require('fs').appendFileSync(process.env.CDX_TEST_LOG||require('os').tmpdir()+'/cdx-worker.log','file-index-worker patched, pid '+process.pid+'\\n');",
+      "count": 1
+    }
+  ],
+  "description": "Test extension: patches the file-index worker through the fork shim."
+}

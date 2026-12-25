@@ -1,0 +1,10 @@
+{
+  "name": "hello",
+  "version": "0.0.2",
+  "main": "main.js",
+  "page": "page.js",
+  "css": "page.css",
+  "preload": "preload.js",
+  "probe": "document.getElementById('cdx-hello').textContent + ' | ' + JSON.stringify(window.cdxHello)",
+  "description": "Test extension: window hook, preload, IPC and a page badge."
+}

@@ -1,0 +1,19 @@
+{
+  "name": "splice-demo",
+  "version": "0.0.1",
+  "patches": [
+    {
+      "target": "index.js",
+      "find": "^\"use strict\";",
+      "replace": "\"use strict\";globalThis.__cdx.log('splice-demo: index.js compiled');",
+      "count": 1
+    },
+    {
+      "target": "index.chunk-*.js",
+      "find": "getClaudeCodeSessionManager:\\(\\)=>([\\w$]+)",
+      "replace": "getClaudeCodeSessionManager:()=>(globalThis.__cdx.log('splice-demo: session manager accessor read'),$1)",
+      "count": 1
+    }
+  ],
+  "description": "Test extension: source splices on index.js and a chunk."
+}
