@@ -15,8 +15,7 @@
         'cdx-patcher-arm64.exe' = '@SHA_ARM64@'
     }
 
-    # its own folder, apart from the zip installs this replaces
-    $root = Join-Path $env:LOCALAPPDATA 'Programs\Claude Extended Patched'
+    $root = Join-Path $env:LOCALAPPDATA 'Programs\Claude Extended'
     $dl = Join-Path $root 'download'
     New-Item -ItemType Directory -Force $dl | Out-Null
 

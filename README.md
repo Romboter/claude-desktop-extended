@@ -27,7 +27,7 @@ Your sessions are already there. Only one of the two apps can run at a time.
 | To… | Do this |
 |---|---|
 | update | click **Relaunch to update** when it appears |
-| uninstall | delete `%LOCALAPPDATA%\Programs\Claude Extended Patched` and the shortcut. Your data is kept |
+| uninstall | delete `%LOCALAPPDATA%\Programs\Claude Extended` and the shortcut. Your data is kept |
 | check a download | `gh attestation verify <file> --repo Romboter/claude-desktop-extended` |
 
 **Had the older zip version?** Uninstall it first: `Install.cmd -Uninstall` from its unzipped folder.
