@@ -218,7 +218,7 @@ const DRIVER = String.raw`
     if (ch === "catalog") return Promise.resolve([{ name: "shelf", version: "1", description: "short", details: "the whole story" }]);
     if (ch !== "list") return Promise.resolve({ restart: false });
     return Promise.resolve({ restartPending: true, extensions: [
-      { name: "hello", version: "1", description: "says hello", details: "Long <img src=x> story", core: false, enabled: true, state: "ok", apply: "restart", kinds: ["page"], settings: [{ key: "n", type: "number", label: "Count", default: 2 }, { key: "notes", type: "textarea", label: "Notes" }], values: { n: 2, notes: "a\nb" }, tags: ["Chat"], authors: ["Ann"], favorite: false },
+      { name: "hello", version: "1", description: "says hello", details: "Long <img src=x> story", core: false, enabled: true, state: "ok", apply: "restart", kinds: ["page"], settings: [{ key: "n", type: "number", label: "Count", default: 2 }, { key: "notes", type: "textarea", label: "Notes" }, { key: "where", type: "choice", label: "Count scope", with: "n", choices: ["here", "there"] }], values: { n: 2, notes: "a\nb" }, tags: ["Chat"], authors: ["Ann"], favorite: false },
       { name: "bad", tags: [], authors: [], enabled: true, state: "failed", error: "no match", apply: "restart", kinds: ["patches"], settings: [], values: {} },
       { name: "alerts", tags: ["Appearance"], authors: [], favorite: true, enabled: false, state: "disabled", apply: "live", kinds: ["page"], settings: [{ key: "icons", type: "switch", label: "Show icons" }], values: {} },
       { name: "panel", tags: [], authors: [], core: true, enabled: true, state: "ok", apply: "restart", kinds: ["page"], settings: [], values: {} }
@@ -249,6 +249,8 @@ const DRIVER = String.raw`
     var modal = panel.querySelector(".cdx-crumb") ? panel : null;
     ok(modal && /Count/.test(modal.textContent) && /Ann/.test(modal.textContent) && /Chat/.test(modal.textContent), "row opens a page with settings, authors and tags");
     ok(modal && modal.querySelector(".cdx-pdesc").textContent === "Long <img src=x> story" && !modal.querySelector("img"), "detail page shows details as plain text");
+    var side = modal && modal.querySelector('select[aria-label="Count scope"]');
+    ok(side && side.closest(".cdx-set").querySelector('input[aria-label="Count"]') && modal.querySelectorAll(".cdx-set").length === 2, "a setting with \"with\" shares that setting's row");
     var ta = modal && modal.querySelector("textarea");
     ok(ta && ta.value === "a\nb", "textarea setting renders its multi-line value");
     if (ta) { ta.value = "x\ny"; ta.dispatchEvent(new Event("change", { bubbles: true })); await sleep(150); ok(window.__calls.some(function (c) { return c[0] === "setOption" && c[1] === "hello" && c[2] === "notes" && c[3] === "x\ny"; }), "textarea change calls setOption with the full text"); }

@@ -694,7 +694,8 @@
         var box = el("span", "cdx-scbox");
         var err = el("div", "cdx-scerr", "This key can\u2019t be a shortcut on its own. Press it together with a modifier key, like Ctrl.");
         err.hidden = true;
-        sc.addEventListener("blur", function () { err.hidden = true; });
+        sc.addEventListener("focus", function () { sc.placeholder = "Press keys\u2026"; });
+        sc.addEventListener("blur", function () { err.hidden = true; sc.placeholder = "Set shortcut"; });
         var rowbox = el("span", "cdx-scrow");
         rowbox.appendChild(sc);
         box.appendChild(rowbox);
@@ -1067,15 +1068,28 @@
       panel.appendChild(el("h2", "cdx-h2", "Settings"));
       if (!ext.settings.length && !(typeof custom === "function" && ext.enabled)) panel.appendChild(el("div", "cdx-desc cdx-nosets", "There are no settings for this extension."));
       else if (!ext.enabled && ext.settings.length) panel.appendChild(el("div", "cdx-desc cdx-nosets", "Changes apply when you turn it on."));
+      function named(spec) {
+        var c = control(ext, spec), field = c.matches("input,select,textarea") ? c : c.querySelector("input");
+        if (field) field.setAttribute("aria-label", spec.label || spec.key);
+        return c;
+      }
+      var hosts = ext.settings.filter(function (s) { return !s.with; }).map(function (s) { return s.key; });
       ext.settings.forEach(function (spec) {
+        if (hosts.indexOf(spec.with) >= 0) return;
         var r = el("div", spec.type === "textarea" ? "cdx-set cdx-set-wide" : "cdx-set");
         var lab = el("div", "cdx-setlab");
         lab.appendChild(el("div", "cdx-setname", spec.label || spec.key));
         if (spec.help) lab.appendChild(el("div", "cdx-desc", spec.help));
         r.appendChild(lab);
-        var c = control(ext, spec), field = c.matches("input,select,textarea") ? c : c.querySelector("input");
-        if (field) field.setAttribute("aria-label", spec.label || spec.key);
-        r.appendChild(c);
+        var ctls = el("div", "cdx-ctls");
+        ctls.appendChild(named(spec));
+        ext.settings.forEach(function (other) {
+          if (other.with !== spec.key) return;
+          var c = named(other);
+          c.title = other.help || other.label || other.key;
+          ctls.appendChild(c);
+        });
+        r.appendChild(ctls);
         panel.appendChild(r);
       });
       var manage = el("div", "cdx-meta cdx-manage");

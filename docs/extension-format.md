@@ -110,6 +110,8 @@ Each entry is `{key, type, label, help, default}`.
 
 An `action` takes `button` (its text), `channel` (what it calls) and `confirm: true` (click twice).
 
+`with: "<key>"` puts a setting's control beside that other setting instead of on its own row, for example a `choice` of scope next to its `shortcut`. It shows no label of its own, and its `help` becomes a tooltip.
+
 ## Saving an option from a page
 
 ```
