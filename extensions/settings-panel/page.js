@@ -82,6 +82,8 @@
     preload: "a script that loads before each page", assets: "changes to the app's files", css: "styling" };
   function words(kinds) { return kinds.map(function (k) { return KINDS[k] || k; }).join(", "); }
 
+  function label(x) { return x.title || x.name; }
+
   function el(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -555,7 +557,7 @@
     if (noticeNode && noticeNode.isConnected) return;
     var node = noticeNode = el("div", "cdx-notice");
     node.setAttribute("role", "alert");
-    node.appendChild(el("div", "cdx-name", b.name + " is not working"));
+    node.appendChild(el("div", "cdx-name", label(b) + " is not working"));
     node.appendChild(el("div", "cdx-desc", b.reason));
     var row = el("div", "cdx-notice-row");
     function button(label, fn) { var x = el("button", "cdx-btn", label); x.addEventListener("click", fn); row.appendChild(x); }
@@ -728,7 +730,7 @@
       call("preview", typed.trim(), sha).then(function (m) { busy = false; staged = m; draw(); }, function (e) { busy = false; draw(); toast(msg(e), true); });
     }
     function toggle(ext) {
-      var t = sw(ext.enabled, ext.core, ext.name, function (on) {
+      var t = sw(ext.enabled, ext.core, label(ext), function (on) {
         // Turning it on is the consent: say what it can do, with a few seconds to undo.
         if (on && ext.needsApproval) {
           change(call("setEnabled", ext.name, true, true));
@@ -793,7 +795,7 @@
       return pv;
     }
     function shown(ext) {
-      var t = (ext.name + " " + (ext.description || "") + " " + ext.tags.join(" ")).toLowerCase();
+      var t = (label(ext) + " " + ext.name + " " + (ext.description || "") + " " + ext.tags.join(" ")).toLowerCase();
       if (query && t.indexOf(query.toLowerCase()) < 0) return false;
       if (tagFilter && ext.tags.indexOf(tagFilter) < 0) return false;
       if (filter === "on") return ext.enabled;
@@ -812,7 +814,7 @@
       r.addEventListener("keydown", function (e) { if (e.target === r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(); } });
       var mid = el("div", "cdx-lmid");
       var top = el("div", "cdx-ltop");
-      top.appendChild(el("span", "cdx-name", ext.name));
+      top.appendChild(el("span", "cdx-name", label(ext)));
       if (ext.favorite) top.appendChild(icon(ICON_STAR_FILLED, "cdx-favmark"));
       if (ext.state === "incompatible") top.appendChild(el("span", "cdx-tag cdx-st-incompatible", "not compatible"));
       else if (ext.state === "failed" || ext.health === "broken") top.appendChild(el("span", "cdx-tag cdx-st-failed", "not working"));
@@ -894,13 +896,13 @@
           var r = el("div", "cdx-lrow cdx-static");
           var t = el("div", "cdx-lmid");
           var top = el("div", "cdx-ltop");
-          top.appendChild(el("span", "cdx-name", x.name));
+          top.appendChild(el("span", "cdx-name", label(x)));
           top.appendChild(el("span", "cdx-ver", (x.version || "") + (x.author ? " by " + x.author : "")));
           t.appendChild(top);
           if (x.description) t.appendChild(el("div", "cdx-ldesc", x.description));
-          if (x.changelog) t.appendChild(el("div", "cdx-ldesc", "New in " + x.version + ": " + x.changelog));
-          r.appendChild(t);
           var same = x.installed && x.installed === x.version;
+          if (x.changelog && x.installed && !same && !x.bundled) t.appendChild(el("div", "cdx-ldesc", "New in " + x.version + ": " + x.changelog));
+          r.appendChild(t);
           var bt = el("button", "cdx-btn", x.bundled ? "Built in" : same ? "Installed" : x.installed ? "Update" : "Install");
           bt.disabled = busy || !!staged || x.bundled || same;
           bt.addEventListener("click", function () { typed = x.url; run(x.sha256); });
@@ -929,7 +931,7 @@
         var fill = function () {
           clear(rowsBox);
           var list = user.filter(shown);
-          list.sort(function (a, b) { return (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0) || a.name.localeCompare(b.name); });
+          list.sort(function (a, b) { return (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0) || label(a).localeCompare(label(b)); });
           if (!list.length) rowsBox.appendChild(empty("No extensions match"));
           list.forEach(function (ext) { rowsBox.appendChild(rowFor(ext)); });
         };
@@ -971,14 +973,14 @@
       var crumb = el("button", "cdx-crumb");
       crumb.appendChild(el("span", "", "Extensions"));
       crumb.appendChild(el("span", "cdx-crumbsep", "/"));
-      crumb.appendChild(el("span", "cdx-crumbcur", ext.name));
+      crumb.appendChild(el("span", "cdx-crumbcur", label(ext)));
       crumb.addEventListener("click", function () { detail = null; removing = null; draw(); });
       panel.appendChild(crumb);
       banners();
 
       var head = el("div", "cdx-phead");
       var ttl = el("div");
-      var hh = el("h1", "", ext.name);
+      var hh = el("h1", "", label(ext));
       ttl.appendChild(hh);
       var meta = [];
       if (ext.version) meta.push("v" + ext.version);

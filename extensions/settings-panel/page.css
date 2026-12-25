@@ -80,8 +80,7 @@
 .cdx-lrow.cdx-static:hover { background: none; }
 .cdx-lmid { flex: 1; min-width: 0; }
 .cdx-ltop { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.cdx-ldesc { color: var(--x-muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cdx-static .cdx-ldesc { white-space: normal; }
+.cdx-ldesc { color: var(--x-muted); font-size: 13px; overflow-wrap: anywhere; }
 .cdx-ver { color: var(--x-muted); font-size: 13px; }
 .cdx-tag { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: rgba(128,128,128,.16); }
 .cdx-tag.cdx-warn { background: var(--x-warn-bg); color: var(--x-warn); }

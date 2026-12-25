@@ -376,6 +376,7 @@ const repoOf = (m) => {
   return /^https:\/\//.test(u) ? u : null;
 };
 const tagsOf = (m) => (Array.isArray(m.tags) ? m.tags : []).filter((t) => typeof t === "string" && t.trim()).map((t) => t.trim().slice(0, 24)).slice(0, 6);
+const titleOf = (m) => (typeof m.title === "string" && m.title.trim().slice(0, 60)) || undefined; // readable name; "name" stays the id
 const authorsOf = (m) => (Array.isArray(m.author) ? m.author : m.author ? [m.author] : []).map((a) => String(a).slice(0, 40)).slice(0, 8);
 const entryOf = (name) => { const e = discover().find((x) => x.name === name); if (!e) throw new Error("unknown extension " + name); return e; };
 cdx.api = {
@@ -395,7 +396,7 @@ cdx.api = {
         const st = cdx.status[name] || { state: "disabled" };
         const h = enabled.has(name) ? health.worst(name) : null;
         return {
-          name, version: m.version, description: m.description, core: !!m.core, origin: e.origin,
+          name, title: titleOf(m), version: m.version, description: m.description, core: !!m.core, origin: e.origin,
           authors: authorsOf(m), tags: tagsOf(m), favorite: (cfg.favorites || []).includes(name),
           repository: repoOf(m),
           hasSaved: !!cfg[name] && Object.keys(cfg[name]).length > 0,
@@ -502,7 +503,7 @@ cdx.api = {
     const seen = cdx.cfg.noticed || {};
     const broken = cdx.api.list().extensions
       .filter((e) => e.enabled && (e.health === "broken" || e.state === "failed" || e.state === "incompatible"))
-      .map((e) => ({ name: e.name, core: e.core, reason: e.error || "it did not load", key: (e.version || "?") + "@" + e.appVersion }));
+      .map((e) => ({ name: e.name, title: e.title, core: e.core, reason: e.error || "it did not load", key: (e.version || "?") + "@" + e.appVersion }));
     return { broken, show: broken.find((b) => seen[b.name] !== b.key) || null };
   },
   noticeDone(name, key) {
@@ -573,7 +574,7 @@ cdx.api = {
       .filter((x) => x && NAME_RE.test(x.name || "") && /^https:\/\//i.test(x.url || "") && /^[a-f0-9]{64}$/i.test(x.sha256 || ""))
       .map((x) => {
         const e = have.get(x.name);
-        return { name: x.name, version: x.version, description: x.description, author: x.author, changelog: String(x.changelog || "").slice(0, 500), tags: tagsOf(x), url: x.url, sha256: x.sha256,
+        return { name: x.name, title: titleOf(x), version: x.version, description: x.description, author: x.author, changelog: String(x.changelog || "").slice(0, 500), tags: tagsOf(x), url: x.url, sha256: x.sha256,
           installed: e ? e.m.version || "unknown" : null, bundled: !!e && e.origin === "bundled" };
       });
   },
