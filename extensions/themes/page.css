@@ -35,6 +35,10 @@ a.cdx-logo { text-decoration: none; box-sizing: border-box; } /* buttons are bor
 .cdx-mockin span { opacity: .6; }
 .cdx-mockin b { width: 18px; height: 18px; border-radius: 6px; }
 .cdx-mock figcaption { text-align: center; margin-top: 4px; }
+.cdx-trow { content-visibility: auto; contain-intrinsic-size: auto 52px; } /* hundreds of themes: paint only what shows */
+.cdx-lgroup { padding: 8px 14px 4px; font-size: 12px; font-weight: 600; color: var(--x-muted); border-top: 1px solid var(--x-border); }
+.cdx-srcrows { margin-top: 12px; }
+a.cdx-ldesc { display: block; }
 .cdx-toast-act { margin-left: 10px; font-weight: 600; }
 .cdbx-panel :is(a, .cdx-radio):focus-visible { outline: 2px solid var(--x-accent); outline-offset: 2px; }
 

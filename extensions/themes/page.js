@@ -9,6 +9,8 @@
   var PALETTE = "M12 3a9 9 0 100 18c1.2 0 1.8-.8 1.8-1.7 0-1.4-1.1-1.5-1.1-2.6 0-.9.7-1.5 1.7-1.5H17a4 4 0 004-4C21 6.6 17 3 12 3z";
   var INFO = "M12 3a9 9 0 100 18 9 9 0 000-18zm0 1.8a7.2 7.2 0 110 14.4 7.2 7.2 0 010-14.4zM11 11h2v6h-2zm0-4h2v2h-2z";
   var LINK = "M14 4h6v6h-2V7.4l-7.3 7.3-1.4-1.4L16.6 6H14zM5 6h6v2H7v9h9v-4h2v6H5z";
+  // only a failed connection reads as offline; any other error is shown as it is
+  var NETWORK = /fetch failed|net::|ENOTFOUND|EAI_AGAIN|ECONN|ENET|EHOST|ETIMEDOUT|timeout|timed out/i;
   // set by the preview bar's Cancel: the details page to show when Settings comes back
   var resume = null;
   window.__cdxThemesReopen = function (id) {
@@ -26,7 +28,7 @@
     var at = document.activeElement || document.body;
     at.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true, cancelable: true }));
   }
-  var query = "", show = "all", tag = "", toastNode = null, toastTimer = null; // filters last as long as the window
+  var query = "", show = "all", tag = "", from = "", link = "", toastNode = null, toastTimer = null; // filters last as long as the window
 
   function el(tag_, cls, text) { var n = document.createElement(tag_); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function button(cls, text, fn) { var b = el("button", cls, text); b.type = "button"; b.addEventListener("click", function (e) { e.stopPropagation(); fn(); }); return b; }
@@ -64,7 +66,7 @@
   }
 
   function render(panel) {
-    var state = null, detail = resume, options = false, syncing = true, stuck = null;
+    var state = null, detail = resume, options = false, sources = false, syncing = true, stuck = null, working = {};
     function refresh() { return call("state").then(function (s) { state = s; draw(); }, function (e) { stuck = msg(e); draw(); }); }
     function sync() {
       syncing = true; stuck = null; draw();
@@ -78,6 +80,10 @@
       });
     }
     function byId(id) { return id === "" ? CLAUDE : state.themes.filter(function (t) { return t.id === id; })[0]; }
+    var sourceOf = function (t) { return t.id.split("/")[0]; };
+    function sourceRank(t) { var i = state.sources.map(function (s) { return s.id; }).indexOf(sourceOf(t)); return i < 0 ? state.sources.length : i; }
+    function sourceName(t) { var s = state.sources[sourceRank(t)]; return s ? s.title : sourceOf(t); }
+    function problem(s) { return s.installed ? "Could not update the themes: " + s.error : NETWORK.test(s.error) ? OFFLINE : "Could not download the themes: " + s.error; }
     function apply(t, focus) {
       if (state.active === t.id && !state.missing) return;
       send(["apply", t.id], function () {
@@ -130,9 +136,9 @@
     function preview(t, mode, from) {
       call("preview", t.id, mode, from).then(closeSettings, function (e) { toast(msg(e), true); });
     }
-    function row(t) {
-      var on = state.active === t.id;
-      var r = el("div", "cdx-lrow cdx-trow" + (on ? " cdx-active" : "") + (t.id ? "" : " cdx-static"));
+    function row(t, clash) {
+      var on = state.active === t.id, real = t.id && !t.gone;
+      var r = el("div", "cdx-lrow cdx-trow" + (on ? " cdx-active" : "") + (real ? "" : " cdx-static"));
       var radio = button("cdx-radio", null, function () { apply(t, '[data-theme="' + t.id + '"]'); });
       radio.setAttribute("role", "radio");
       radio.setAttribute("aria-checked", String(on));
@@ -141,16 +147,17 @@
       r.appendChild(radio);
       var mid = el("div", "cdx-lmid"), top = el("div", "cdx-ltop");
       var open = function () { detail = t.id; draw(); var c = panel.querySelector(".cdx-crumb"); if (c) c.focus(); };
-      if (t.id) {
+      if (real) {
         top.appendChild(button("cdx-tname", t.title, open));
+        if (clash) top.appendChild(el("span", "cdx-tsrc cdx-ver", sourceName(t)));
         top.appendChild(star(t));
         r.addEventListener("click", open);
-      } else top.appendChild(el("span", "cdx-tname", t.title)); // nothing more to read about Claude's own look
+      } else top.appendChild(el("span", "cdx-tname", t.title)); // nothing more to read about Claude's own look, or a gone one
       mid.appendChild(top);
       if (t.description) mid.appendChild(el("div", "cdx-ldesc", t.description));
       r.appendChild(mid);
       r.appendChild(swatches(t));
-      if (t.id) {
+      if (real) {
         var eye = button("cdx-eye", null, function () { preview(t, "", "list"); });
         eye.appendChild(svg(EYE, true));
         eye.setAttribute("aria-label", "Preview " + t.title);
@@ -164,18 +171,40 @@
       var text = (t.title + " " + t.id + " " + (t.description || "") + " " + (t.tags || []).join(" ")).toLowerCase();
       if (query && text.indexOf(query.toLowerCase()) < 0) return false;
       if (tag && (t.tags || []).indexOf(tag) < 0) return false;
+      if (from && (!t.id || sourceOf(t) !== from)) return false;
       return show !== "fav" || isFav(t);
     }
-    // the active theme, Claude default, favorites, then the rest
+    var rank = function (t) { return t.id === state.active ? 0 : !t.id ? 1 : isFav(t) ? 2 : 3; };
+    // The active theme may come from a source that is off or removed. It stays applied, so it stays listed.
+    function all() {
+      var list = [CLAUDE].concat(state.themes);
+      if (state.active && !byId(state.active)) list.push({ id: state.active, title: state.active.split("/")[1], description: "Still applied: its source is off or removed.", tags: [], gone: true });
+      return list;
+    }
+    // the active theme, Claude default, favorites, then the rest by source. Themes of one name stay together,
+    // in the group of the first source that has it.
     function ordered() {
-      var rank = function (t) { return t.id === state.active ? 0 : !t.id ? 1 : isFav(t) ? 2 : 3; };
-      return [CLAUDE].concat(state.themes).filter(shown).sort(function (a, b) { return rank(a) - rank(b) || a.title.localeCompare(b.title); });
+      var list = all().filter(shown), home = {};
+      var key = function (t) { return t.title.toLowerCase(); };
+      list.forEach(function (t) { if (rank(t) === 3) home[key(t)] = Math.min(sourceRank(t), key(t) in home ? home[key(t)] : Infinity); });
+      var at = function (t) { return rank(t) === 3 ? home[key(t)] : 0; };
+      list.sort(function (a, b) { return rank(a) - rank(b) || at(a) - at(b) || a.title.localeCompare(b.title) || sourceRank(a) - sourceRank(b); });
+      return { list: list, at: at };
     }
     function group(box) {
       box.textContent = "";
-      var list = ordered();
+      var sorted = ordered(), list = sorted.list, count = {}, groups = {}, last = -1;
+      all().forEach(function (t) { var k = t.title.toLowerCase(); count[k] = (count[k] || 0) + 1; });
+      state.themes.forEach(function (t) { groups[sourceOf(t)] = 1; });
       if (!list.length) box.appendChild(el("div", "cdx-empty", "No themes match"));
-      list.forEach(function (t) { box.appendChild(row(t)); });
+      list.forEach(function (t) {
+        if (rank(t) === 3 && Object.keys(groups).length > 1 && sorted.at(t) !== last) {
+          last = sorted.at(t);
+          var s = state.sources[last];
+          box.appendChild(el("div", "cdx-lgroup", s ? s.title : sourceOf(t)));
+        }
+        box.appendChild(row(t, t.id && count[t.title.toLowerCase()] > 1));
+      });
       var radios = [].slice.call(box.querySelectorAll('[role="radio"]'));
       var stop = radios.filter(function (r) { return r.getAttribute("aria-checked") === "true"; })[0] || radios[0];
       radios.forEach(function (r) { r.tabIndex = r === stop ? 0 : -1; });
@@ -227,22 +256,26 @@
       var acts = el("div", "cdx-macts");
       // absent outside the desktop app's own pages, so there is nothing to flip there
       if (window["claude.web"] && window["claude.web"].WindowControl) acts.appendChild(modes());
+      acts.appendChild(button("cdx-btn", "Sources", function () { sources = true; draw(); }));
       acts.appendChild(button("cdx-btn", "Options", function () { options = true; draw(); }));
       head.appendChild(acts);
       panel.appendChild(head);
       if (state.missing) banner("The theme " + state.missing + " is no longer available, so Claude default is showing.");
       var broken = state.sources.filter(function (s) { return s.error; })[0];
       if (syncing) { if (!state.themes.length) panel.appendChild(el("div", "cdx-desc", "Downloading themes...")); }
-      else if (broken) banner(broken.installed ? "Could not update the themes: " + broken.error : OFFLINE, "Retry", sync);
+      else if (broken) banner(problem(broken), "Retry", sync);
 
       var tags = [];
       state.themes.forEach(function (t) { (t.tags || []).forEach(function (x) { if (tags.indexOf(x) < 0) tags.push(x); }); });
       if (tag && tags.indexOf(tag) < 0) tag = "";
+      var have = state.sources.filter(function (s) { return state.themes.some(function (t) { return sourceOf(t) === s.id; }); });
+      if (from && !have.some(function (s) { return s.id === from; })) from = "";
       var bar = el("div", "cdx-bar"), q = el("input", "cdx-in cdx-search"), box = el("div", "cdx-lrows");
       q.placeholder = "Search themes"; q.value = query; q.setAttribute("aria-label", q.placeholder);
       q.addEventListener("input", function () { query = q.value; group(box); });
       bar.appendChild(q);
       bar.appendChild(pick(show, "Show", [["all", "All"], ["fav", "Favorites"]], function (v) { show = v; group(box); }));
+      bar.appendChild(pick(from, "Source", [["", "All sources"]].concat(have.map(function (s) { return [s.id, s.title]; })), function (v) { from = v; group(box); }));
       bar.appendChild(pick(tag, "Tag", [["", "Any tag"]].concat(tags.sort().map(function (x) { return [x, x]; })), function (v) { tag = v; group(box); }));
       panel.appendChild(bar);
       box.setAttribute("role", "radiogroup");
@@ -325,6 +358,55 @@
       toggle("frostField", "Frost the input field", "Blur only behind the box you type in.");
       toggle("animations", "Animations", "Moving backdrops and loading spinners.");
     }
+    function sourcesView() {
+      crumb("Sources", function () { sources = false; draw(); });
+      panel.appendChild(el("h1", "", "Sources"));
+      panel.appendChild(el("div", "cdx-sub", "Turning a source on downloads its themes. They then work offline."));
+      var rows = el("div", "cdx-lrows cdx-srcrows");
+      // one change at a time per source; the page is redrawn when it answers
+      var change = function (id, args, focus) { working[id] = 1; draw(); send(args, function () { delete working[id]; draw(); var n = focus && panel.querySelector(focus); if (n) n.focus({ preventScroll: true }); }); };
+      state.sources.forEach(function (s) {
+        var r = el("div", "cdx-lrow cdx-static"), mid = el("div", "cdx-lmid"), at = '[data-source="' + s.id + '"]';
+        r.setAttribute("data-source", s.id);
+        mid.appendChild(el("div", "cdx-name", s.title));
+        if (/^https:\/\//.test(s.url)) {
+          var a = el("a", "cdx-ldesc", s.url);
+          a.href = s.url; a.target = "_blank"; a.rel = "noreferrer";
+          mid.appendChild(a);
+        }
+        if (working[s.id]) mid.appendChild(el("div", "cdx-ldesc", "Downloading..."));
+        else if (s.error) mid.appendChild(el("div", "cdx-ldesc cdx-failed", problem(s)));
+        r.appendChild(mid);
+        var act = function (label, fn) { var b = button("cdx-btn", label, fn); b.disabled = !!working[s.id]; r.appendChild(b); };
+        if (s.error && !s.installed) act("Retry", sync);
+        if (s.update) act("Update", function () { change(s.id, ["update", s.id], at + " [role=switch]"); });
+        if (s.removable) act("Remove", function () { change(s.id, ["removeRepo", s.id]); });
+        var sw = button("cdx-sw", null, function () { change(s.id, ["source", s.id, !s.on], at + " [role=switch]"); });
+        sw.setAttribute("role", "switch");
+        sw.setAttribute("aria-checked", String(!!s.on));
+        sw.setAttribute("aria-label", s.title);
+        sw.disabled = !!working[s.id];
+        r.appendChild(sw);
+        rows.appendChild(r);
+      });
+      panel.appendChild(rows);
+      panel.appendChild(el("h2", "cdx-h2", "Add a repo"));
+      panel.appendChild(el("div", "cdx-sub", "A GitHub repo with a theme index, base16 schemes or Noctalia palettes. It is not reviewed."));
+      var form = el("div", "cdx-bar"), input = el("input", "cdx-in cdx-url");
+      input.placeholder = "https://github.com/owner/name"; input.value = link; input.setAttribute("aria-label", "Repo link");
+      input.addEventListener("input", function () { link = input.value; });
+      var add = function () {
+        if (working[""] || !link.trim()) return;
+        working[""] = 1; draw();
+        call("addRepo", link.trim()).then(function () { link = ""; toast("Repo added."); }, function (e) { toast(msg(e), true); })
+          .then(function () { delete working[""]; return refresh(); });
+      };
+      input.addEventListener("keydown", function (e) { if (e.key === "Enter") add(); });
+      var go = button("cdx-btn", working[""] ? "Adding..." : "Add", add);
+      go.disabled = !!working[""];
+      form.appendChild(input); form.appendChild(go);
+      panel.appendChild(form);
+    }
     function draw() {
       if (!panel.isConnected) return;
       var scroll = panel.scrollTop;
@@ -336,7 +418,7 @@
         return;
       }
       var cur = detail && byId(detail);
-      if (cur) detailView(cur); else if (options) optionsView(); else listView();
+      if (cur) detailView(cur); else if (options) optionsView(); else if (sources) sourcesView(); else listView();
       panel.scrollTop = scroll;
     }
     resume = null;

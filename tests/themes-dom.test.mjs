@@ -166,6 +166,70 @@ const DRIVER = String.raw`
     calls.length = 0; $$("button").filter(function (b) { return b.textContent === "Retry"; })[0].click(); await sleep(150);
     ok(called("sync"), "Retry calls sync");
 
+    // ---------- sources, source filter, duplicate names ----------
+    var src = function (id, title, extra) { return Object.assign({ id: id, title: title, on: true, installed: "v1", update: false, removable: false, url: "", error: null }, extra); };
+    var th = function (id, title) { return Object.assign({}, window.__base, { id: id, title: title, tags: [] }); };
+    var S = window.__state;
+    Object.assign(S, { active: "", missing: "", favorites: [], sources: [
+      src("claude", "Claude Extended"), src("tinted", "tinted-theming", { update: true, url: "https://github.com/tinted-theming/schemes" }),
+      src("noctalia", "Noctalia", { on: false, installed: null, url: "https://github.com/noctalia-dev/community-palettes" }),
+      src("schemes", "a/schemes", { removable: true, url: "https://github.com/a/schemes" })],
+      themes: [th("claude/gruvbox", "Gruvbox"), th("schemes/zed", "Zed"), th("tinted/apple", "Apple"), th("tinted/gruvbox", "Gruvbox")] });
+    var open = async function () { document.querySelectorAll(".cdbx-item button")[0].click(); await sleep(300); item.click(); await sleep(300); panel = document.querySelector(".cdbx-panel"); };
+    var btn = function (t, root) { return [].slice.call((root || panel).querySelectorAll("button")).filter(function (b) { return b.textContent === t; })[0]; };
+    var heads = function () { return $$(".cdx-lgroup").map(function (n) { return n.textContent; }).join(); };
+    await open();
+    var srcNames = function () { return $$(".cdx-lrow").map(function (r) { var n = r.querySelector(".cdx-tsrc"); return r.querySelector(".cdx-tname").textContent + (n ? "@" + n.textContent : ""); }).join(); };
+    ok(srcNames() === "Claude default,Gruvbox@Claude Extended,Gruvbox@tinted-theming,Apple,Zed", "duplicates sort together, ours first, and only they name their source: " + srcNames());
+    ok(heads() === "Claude Extended,tinted-theming,a/schemes", "themes are grouped by source: " + heads());
+    var filter = $('select[aria-label="Source"]');
+    ok([].map.call(filter.options, function (o) { return o.value; }).join() === ",claude,tinted,schemes", "the source filter lists the sources that have themes");
+    filter.value = "tinted"; filter.dispatchEvent(new Event("change"));
+    ok(srcNames() === "Apple,Gruvbox@tinted-theming" && heads() === "tinted-theming", "the source filter narrows rows: " + srcNames());
+    filter.value = ""; filter.dispatchEvent(new Event("change"));
+
+    btn("Sources").click(); await sleep(100);
+    var line = function (id) { return $('[data-source="' + id + '"]'); };
+    var sw = function (id) { return line(id).querySelector('[role="switch"]'); };
+    ok($(".cdx-crumbcur").textContent === "Sources" && !$(".cdx-trow"), "Sources has its own view");
+    ok($$('[role="switch"]').length === 4 && sw("claude").getAttribute("aria-checked") === "true" && sw("noctalia").getAttribute("aria-checked") === "false", "one switch per source");
+    ok($$("[data-source]").filter(function (r) { return btn("Remove", r); }).map(function (r) { return r.getAttribute("data-source"); }).join() === "schemes", "Remove only on added repos");
+    ok(btn("Update", line("tinted")) && !btn("Update", line("claude")), "an Update button where there is one");
+    calls.length = 0; btn("Update", line("tinted")).click(); await sleep(150);
+    ok(called("update", "tinted") && !btn("Update", line("tinted")), "Update updates that source");
+    calls.length = 0; sw("noctalia").click(); await sleep(150);
+    ok(called("source", "noctalia", true) && sw("noctalia").getAttribute("aria-checked") === "true", "the switch turns a source on");
+    var link = $('input[aria-label="Repo link"]');
+    link.value = "nope"; link.dispatchEvent(new Event("input")); btn("Add").click(); await sleep(150);
+    ok(/^that is not a GitHub repo link/.test(document.querySelector(".cdbx-toast-bad").textContent) && $('input[aria-label="Repo link"]').value === "nope", "a refusal is shown and the link kept");
+    link = $('input[aria-label="Repo link"]'); link.value = "https://github.com/b/more"; link.dispatchEvent(new Event("input"));
+    calls.length = 0; btn("Add").click(); await sleep(150);
+    ok(called("addRepo", "https://github.com/b/more") && line("more") && $('input[aria-label="Repo link"]').value === "", "Add adds the repo and clears the field");
+    calls.length = 0; btn("Remove", line("more")).click(); await sleep(150);
+    ok(called("removeRepo", "more") && !line("more"), "Remove removes it");
+
+    Object.assign(S.sources[2], { installed: null, error: "fetch failed" });
+    S.sources[3].error = "the themes index has no source schemes"; S.sources[3].installed = null;
+    await open(); btn("Sources").click(); await sleep(100);
+    ok(/You need an internet connection to download themes/.test(line("noctalia").textContent), "offline text beside the switch");
+    ok(/no source schemes/.test(line("schemes").textContent) && !/internet/.test(line("schemes").textContent), "other errors are shown as they are");
+    S.sources[2].error = null;
+    await open();
+    ok(/no source schemes/.test(panel.textContent) && !/internet connection/.test(panel.textContent), "the list does not call every error offline");
+    S.sources[3].error = null;
+
+    S.active = "tinted/nord"; S.themes = [th("claude/gruvbox", "Gruvbox")];
+    await open();
+    var gone = $('[role="radio"][aria-checked="true"]');
+    ok(gone && gone.getAttribute("data-theme") === "tinted/nord" && /off or removed/.test(gone.closest(".cdx-lrow").textContent), "an applied theme whose source is off still has a checked row");
+    calls.length = 0; gone.closest(".cdx-lrow").click(); gone.click(); await sleep(150);
+    ok(!called("apply") && !$(".cdx-crumb") && !gone.closest(".cdx-lrow").querySelector("button.cdx-eye"), "which has nothing to apply, open or preview");
+
+    S.active = ""; S.themes = []; for (var i = 0; i < 700; i++) S.themes.push(th((i % 2 ? "tinted/t" : "claude/c") + i, "Theme " + i));
+    await open();
+    q = $("input.cdx-search"); q.value = "theme 69"; q.dispatchEvent(new Event("input")); q.value = ""; q.dispatchEvent(new Event("input"));
+    ok($$(".cdx-trow").length === 701 && getComputedStyle($$(".cdx-trow")[500]).contentVisibility === "auto", "700 themes are listed, off-screen rows are not painted");
+
     document.querySelectorAll(".cdbx-item button")[0].click(); await sleep(300);
     item.click(); await sleep(100);
     document.querySelectorAll(".cdbx-item button")[0].click(); await sleep(400);
@@ -185,6 +249,7 @@ window.addEventListener("storage", function (e) { window.__events.push([e.key, J
 window["claude.web"] = { WindowControl: { setThemeMode: function (m) { window.__modes.push(m); return Promise.resolve(); } } };
 var T = function (id, title, tags, extra) { return Object.assign({ id: "claude/" + id, title: title, tags: tags, version: "1.2.0", author: "Ann",
   light: ["#f4f1ea", "#222222", "#c05030", "#6040c0", "#b02020", "#906000", "#207020"], dark: ["#141821", "#e8e8f0", "#7aa2f7", "#b090ff", "#ff6060", "#e0a000", "#60c060"], description: "The " + title + " look", info: "javascript:alert(1)", repository: "https://github.com/x/y" }, extra); };
+window.__base = T("x", "X", []);
 window.__state = { active: "claude/gta-vi", previous: "", missing: null, favorites: ["claude/ubuntu"],
   options: { backdrop: "", animations: true, frostPanel: false, frostField: false }, scenes: [{ id: "aurora", title: "Aurora" }],
   sources: [{ id: "claude", title: "Claude Extended", installed: "abc", error: null }],
@@ -197,6 +262,15 @@ window.cdx = { invoke: function (ext, ch) {
   if (ch === "back") { var p = s.previous; s.previous = s.active; s.active = p; }
   if (ch === "favorite") s.favorites = a[1] ? s.favorites.concat(a[0]) : s.favorites.filter(function (x) { return x !== a[0]; });
   if (ch === "options") Object.assign(s.options, a[0]);
+  var one = function () { return s.sources.filter(function (x) { return x.id === a[0]; })[0]; };
+  if (ch === "source") one().on = a[1];
+  if (ch === "update") one().update = false;
+  if (ch === "removeRepo") s.sources = s.sources.filter(function (x) { return x.id !== a[0]; });
+  if (ch === "addRepo") {
+    if (!/^https:\/\/github\.com\//.test(a[0])) return Promise.reject(new Error("Error invoking remote method 'cdx:invoke': Error: that is not a GitHub repo link"));
+    var name = a[0].split("/").pop();
+    s.sources.push({ id: name, title: name, on: true, installed: "v1", update: false, removable: true, url: a[0], error: null });
+  }
   return Promise.resolve(JSON.parse(JSON.stringify(s)));
 } };
 `;
@@ -220,6 +294,26 @@ const picker = read("themes/picker.html").replace("<script>", () => script(PICKE
 const pick = chrome("picker", picker, ["--dump-dom"]).match(/PICK (\d+) (\w+) END/);
 const pickOk = !!pick && pick[1] === "4" && pick[2] === "true";
 
+// duplicate names carry their source, a real error is shown, a gone active theme is still there
+const picker2 = (state, check, name) => {
+  const fake = "window.__calls=[];window.__s=" + JSON.stringify(state) + ";var done=function(){return Promise.resolve(JSON.parse(JSON.stringify(window.__s)))};" +
+    "window.cdxThemes={state:done,sync:done,apply:function(id){window.__calls.push(['apply',id]);return done()},close:function(){}};";
+  const run = "setTimeout(async function(){var out=[];var ok=function(c,m){out.push((c?'PASS ':'FAIL ')+m)};var text=function(s){return [].map.call(document.querySelectorAll(s),function(n){return n.textContent})};try{" + check +
+    "}catch(e){out.push('FAIL threw '+e.stack)}var p=document.createElement('pre');p.textContent='OUT-BEGIN\\n'+out.join('\\n')+'\\nOUT-END';document.body.appendChild(p)},500);";
+  const html = read("themes/picker.html").replace("<script>", () => script(fake) + "<script>").replace("</body>", () => script(run) + "</body>");
+  const found = chrome(name, html, ["--dump-dom"]).match(/OUT-BEGIN\r?\n([\s\S]*?)\r?\nOUT-END/);
+  return found ? found[1].split(/\r?\n/) : ["FAIL " + name + ": no result"];
+};
+const col = ["#fff", "#000", "#111", "#222", "#333", "#444", "#555"];
+const pt = (id, title) => ({ id, title, light: col, dark: col });
+const src = (id, title, extra) => ({ id, title, on: true, installed: "v1", error: null, ...extra });
+const pickerLines = picker2({ active: "noctalia/nord", missing: "", sources: [src("claude", "Claude Extended"), src("tinted", "tinted-theming"), src("schemes", "a/schemes", { installed: null, error: "no usable themes" })],
+  themes: [pt("claude/gruvbox", "Gruvbox"), pt("schemes/zed", "Zed"), pt("tinted/apple", "Apple"), pt("tinted/gruvbox", "Gruvbox")] },
+  "var cards=text('.card .title');ok(cards.join()==='Claude default,Apple,Gruvbox,Gruvbox,nord,Zed','the picker sorts by name, ours first: '+cards.join());" +
+  "ok(text('.card .from').join()==='Claude Extended,tinted-theming,its source is off or removed','and names the source on clashes: '+text('.card .from').join());" +
+  "ok(/no usable themes/.test(document.getElementById('note').textContent)&&!/internet/.test(document.getElementById('note').textContent),'the picker shows a real error');" +
+  "var gone=document.querySelectorAll('.card')[4];ok(gone.getAttribute('aria-pressed')==='true','the gone theme is marked');gone.click();ok(!window.__calls.length,'and does nothing');", "picker-clash");
+
 if (arg("--shot")) { // screenshots of the list and a details page, for a look at the layout
   chrome("list", page("window.__shot=1;"), ["--screenshot=" + join(dir, "list.png")]);
   chrome("details", page("window.__shot=1;setTimeout(function(){document.querySelector('.cdx-tname').click()},1500);"), ["--screenshot=" + join(dir, "details.png")]);
@@ -229,6 +323,7 @@ const m = chrome("themes", page(), ["--dump-dom"]).match(/CDB-BEGIN\r?\n([\s\S]*
 if (!m) { console.error("no result: the page script or driver threw"); process.exit(1); }
 const lines = m[1].split(/\r?\n/).filter(Boolean);
 lines.push((pickOk ? "PASS " : "FAIL ") + "quick picker swatches have the line and five dots: " + (pick && pick[0]));
+lines.push(...pickerLines);
 const bad = lines.filter((l) => l.startsWith("FAIL"));
 console.log("[themes] " + (lines.length - bad.length) + "/" + lines.length + (bad.length ? "\n" + bad.join("\n") : ""));
 process.exit(bad.length ? 1 : 0);
