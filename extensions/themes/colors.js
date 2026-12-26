@@ -52,8 +52,9 @@ function hsl(hex) {
   return `${+(h * 60).toFixed(1)} ${+(d ? (d / (1 - Math.abs(2 * l - 1))) * 100 : 0).toFixed(1)}% ${+(l * 100).toFixed(1)}%`;
 }
 
-function expand(mode, dark) { // throws on a color it can't use
-  const side = dark ? "dark" : "light", roles = {};
+// The colors say which way the ramp runs, not the slot they sit in: a scheme with one palette serves both modes.
+function expand(mode) { // throws on a color it can't use
+  const dark = lum(mode.text) > lum(mode.surface), side = dark ? "dark" : "light", roles = {};
   for (const k of ["accent", "danger", "success", "warning", "pro"]) if (mode[k] !== undefined) roles[k] = mode[k];
   const { theme } = makeColors({ label: "t", only: side, [side]: { gray: { anchors: { "surface-0": mode.surface, "text-primary": mode.text } }, roles } });
   const inputs = theme.inputs[side];

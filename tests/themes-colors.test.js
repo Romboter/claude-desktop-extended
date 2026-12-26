@@ -43,6 +43,9 @@ const LIGHT = { surface: "#faf4ee", text: "#2a2030", accent: "#e8a87c" };
   assert.throws(() => colors.expand({ ...DARK, surface: "red" }, true));
   assert.throws(() => colors.expand({ ...DARK, accent: "#12" }, true));
 
+  // a theme with one palette serves both modes: the colors decide which way the ramp runs
+  assert.deepStrictEqual(colors.expand(DARK, false), colors.expand(DARK, true));
+
   // body text stays readable when the theme's own pair is only about 3:1
   for (const [mode, dark] of [[{ surface: "#202020", text: "#6e6e6e", accent: "#888888" }, true], [{ surface: "#f0f0f0", text: "#888888", accent: "#888888" }, false]]) {
     const v = colors.expand(mode, dark);
