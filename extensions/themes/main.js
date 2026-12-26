@@ -57,12 +57,19 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
   const reducedMotion = () => {
     try { return electron.systemPreferences.getAnimationSettings().prefersReducedMotion; } catch { return false; }
   };
-  const options = () => ({ backdrop: cfg.backdrop, animations: cfg.animations, frostPanel: cfg.frostPanel, frostField: cfg.frostField });
+  const options = () => ({ backdrop: cfg.backdrop, animations: cfg.animations, frostPanel: cfg.frostPanel, frostField: cfg.frostField, overlay: cfg.overlay });
+
+  const isOverlay = (id) => id.startsWith("own/") && !!themes.get(id)?.hidden;
+  const overlays = () => [...themes.keys()].filter(isOverlay).map((id) => ({ id, title: String(themes.get(id).title || id.slice(4)) }));
 
   const engine = createEngine({
     electron,
     build: css.build,
-    getTheme: () => { const id = preview ? preview.id : cfg.active; return id ? store.resolve(id, themes) : null; },
+    getTheme: () => {
+      const id = preview ? preview.id : cfg.active;
+      // the overlay is not resolved through "extends", and only its colors are taken
+      return id ? store.overlay(store.resolve(id, themes), isOverlay(cfg.overlay) ? themes.get(cfg.overlay) : null) : null;
+    },
     getForced: () => (preview ? preview.mode : null),
     getOptions: () => Object.assign(options(), { animations: cfg.animations && !reducedMotion(), customCss: !question() && cssAllowed(preview ? preview.id : cfg.active) }),
     log: api.log,
@@ -148,6 +155,7 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
     })), ...LOCAL.map((s) => ({ ...s, local: true, on: true, installed: null, update: false, removable: false, url: "", error: null }))],
     themes: [...themes.keys()].filter(shown).map(entry),
     scenes: css.scenes(),
+    overlays: overlays(),
     errors: loaded.errors.slice(),
     ...ask(),
   });
@@ -438,6 +446,7 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
     const p = patch || {};
     for (const k of ["animations", "frostPanel", "frostField"]) if (typeof p[k] === "boolean") cfg[k] = p[k];
     if (p.backdrop === "" || p.backdrop === "off" || css.scenes().some((s) => s.id === p.backdrop)) cfg.backdrop = p.backdrop;
+    if (p.overlay === "" || typeof p.overlay === "string" && isOverlay(p.overlay)) cfg.overlay = p.overlay;
     save();
     await engine.apply();
     return state();

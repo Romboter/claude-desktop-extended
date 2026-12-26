@@ -5,7 +5,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cdx-th-")), f = path.join(tmp
 const logs = [], log = console.log; console.log = (...a) => logs.push(a.join(" "));
 
 // config
-const DEF = { active: "", previous: "", favorites: [], backdrop: "", animations: true, frostPanel: false, frostField: false, cssApproved: {}, cssDeclined: {},
+const DEF = { active: "", previous: "", favorites: [], backdrop: "", animations: true, frostPanel: false, frostField: false, overlay: "", cssApproved: {}, cssDeclined: {},
   on: { claude: true, tinted: false, noctalia: false }, repos: [] };
 assert.deepStrictEqual(store.readConfig(f), DEF);
 assert.strictEqual(logs.length, 0, "a missing file is silent");
@@ -96,6 +96,29 @@ logs.length = 0;
 assert.deepStrictEqual([...store.loadThemes(root).keys()], ["claude/ok"]);
 assert(logs.some((l) => l.includes("claude/broken")) && logs.some((l) => l.includes("claude/evil")));
 assert.strictEqual(store.loadThemes(path.join(tmp, "none")).size, 0);
+
+// overlay: colors over a theme, per mode; all else is the theme's. It needs the color helper.
+require("../extensions/themes/colors").ready().then(() => {
+  const theme = store.prepare({ chatFont: "serif", spinner: { paths: [] }, customCss: ".a{}",
+    light: { "--bg-100": "0 0% 90%", "--text-000": "0 0% 10%", "--accent-brand": "10 50% 50%" },
+    dark: { "--bg-100": "0 0% 10%", "--text-000": "0 0% 90%", "--accent-brand": "10 50% 50%" } });
+  const over = (o) => store.overlay(theme, store.prepare(o, { adjust: false }));
+  let out = over({ hidden: true, accent: "#ff0000", customCss: ".evil{}" });
+  assert.notStrictEqual(out.dark["--accent-brand"], "10 50% 50%");
+  assert.deepStrictEqual([out.dark["--bg-100"], out.dark["--text-000"], out.chatFont, out.spinner, out.customCss],
+    ["0 0% 10%", "0 0% 90%", "serif", theme.spinner, ".a{}"]);
+  out = over({ hidden: true, light: { accent: "#ff0000" } });
+  assert.notStrictEqual(out.light["--accent-brand"], "10 50% 50%");
+  assert.deepStrictEqual(out.dark, theme.dark);
+  // a mode that gives surface and text still moves only what it names, not a whole expanded palette
+  out = over({ hidden: true, light: { surface: "#101010", text: "#eeeeee" }, "--x": "#ffffff" });
+  assert.deepStrictEqual([out.light["--accent-brand"], out.light["--x"], out.dark["--x"]], ["10 50% 50%", "0 0% 100%", "0 0% 100%"]);
+  assert.strictEqual(store.overlay(theme, null), theme);
+  assert.strictEqual(store.overlay(null, theme), null);
+  assert.throws(() => store.prepare({ hidden: true, accent: "red" }), /accent is not a #rrggbb color/);
+  assert.throws(() => store.prepare({ hidden: true, dark: { surface: "#12" } }), /surface is not/);
+  log("themes-store overlay ok");
+}).catch((e) => { process.exitCode = 1; process.stderr.write(e.stack + "\n"); });
 
 console.log = log;
 fs.rmSync(tmp, { recursive: true, force: true });

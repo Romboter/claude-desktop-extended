@@ -12,7 +12,7 @@ const log = (msg) => console.log("[cdx themes] " + msg);
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 
 const RESERVED = ["own", "added"]; // the user's own sources: no repo may take these ids
-const defaults = () => ({ active: "", previous: "", favorites: [], backdrop: "", animations: true, frostPanel: false, frostField: false,
+const defaults = () => ({ active: "", previous: "", favorites: [], backdrop: "", animations: true, frostPanel: false, frostField: false, overlay: "",
   cssApproved: {}, cssDeclined: {}, on: { claude: true, tinted: false, noctalia: false }, repos: [] });
 
 function readConfig(file) {
@@ -110,12 +110,16 @@ function validate(theme) { // -> reason it is refused, or null
 const FEW = ["surface", "text", "accent", "pro", "danger", "success", "warning"];
 const unexpanded = new WeakMap(); // theme -> {light, dark} as written
 
+function checkColors(mode) {
+  for (const k of FEW) if (mode[k] !== undefined && !/^#[0-9a-f]{6}$/i.test(mode[k])) throw new Error(k + " is not a #rrggbb color");
+}
+
 function lazy(theme, adjust) {
   const given = {};
   for (const m of ["light", "dark"]) {
     const few = theme[m];
     if (!colors.isFew(few)) continue;
-    for (const k of FEW) if (few[k] !== undefined && !/^#[0-9a-f]{6}$/i.test(few[k])) throw new Error(k + " is not a #rrggbb color");
+    checkColors(few);
     given[m] = few;
     let out;
     Object.defineProperty(theme, m, { enumerable: true, get: () => out || (out = colors.expand(few, { adjust })) });
@@ -127,6 +131,8 @@ function lazy(theme, adjust) {
 function prepare(theme, { adjust = true } = {}) {
   const reason = validate(theme);
   if (reason) throw new Error(reason);
+  // a hidden theme may be an overlay, whose colors need no surface or text
+  if (theme.hidden) for (const m of [theme, theme.light, theme.dark]) if (isObj(m)) checkColors(m);
   for (const m of [theme, theme.light, theme.dark]) if (isObj(m) && !colors.isFew(m)) Object.assign(m, colors.hslVars(m));
   lazy(theme, adjust);
   return theme;
@@ -202,4 +208,14 @@ function effective(id, themes, seen) {
 
 const resolve = (id, themes) => (themes.has(id) ? effective(id, themes, new Set()) : null);
 
-module.exports = { readConfig, writeConfig, loadThemes, resolve, validate, prepare, variants, fewColors, RESERVED };
+// The overlay's colors over the theme, per mode. Everything that is not a color stays the theme's.
+function overlay(theme, over) {
+  const base = over && variants(theme);
+  if (!base) return theme;
+  const given = unexpanded.get(over) || {}; // what was written, not the whole palette expanded from it
+  const pick = (m) => Object.fromEntries(Object.entries(isObj(m) ? m : {}).filter(([k]) => k.startsWith("--") || FEW.includes(k)));
+  const mode = (m) => colors.overlay(base[m], { ...pick(over), ...pick(given[m] || over[m]) }, m === "dark");
+  return { ...theme, light: mode("light"), dark: mode("dark") };
+}
+
+module.exports = { readConfig, writeConfig, loadThemes, resolve, overlay, validate, prepare, variants, fewColors, RESERVED };

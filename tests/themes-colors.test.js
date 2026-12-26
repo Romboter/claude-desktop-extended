@@ -80,5 +80,24 @@ const LIGHT = { surface: "#faf4ee", text: "#2a2030", accent: "#e8a87c" };
   const hexed = colors.expand({ ...faint, overrides: { "--bg-100": "#0D0D0D", "--claude-border": "#112233", "--x": "1 2% 3%" } });
   assert.deepStrictEqual([hexed["--bg-100"], hexed["--claude-border"], hexed["--x"]], ["0 0% 5.1%", "#112233", "1 2% 3%"]);
 
+  // overlay: only the variables of the colors it names move, built over the theme's own
+  const base = colors.expand(DARK);
+  const changed = (partial) => { const out = colors.overlay(base, partial, true); return Object.keys(out).filter((k) => out[k] !== base[k]).sort(); };
+  const red = changed({ accent: "#ff0000" });
+  assert(red.includes("--accent-brand") && red.includes("--brand-000") && red.includes("--claude-accent-clay"));
+  assert(red.every((k) => /^--(accent-(?!pro)|brand-|claude-(accent|border))/.test(k)), red.join(" "));
+  const bg = changed({ surface: "#101010" });
+  assert(bg.includes("--bg-100") && bg.includes("--claude-background-color"));
+  assert(bg.every((k) => !/accent|brand|danger|success|warning/.test(k)), bg.join(" "));
+  assert.strictEqual(css.hslHex(colors.overlay(base, { surface: "#101010" }, true)["--bg-100"]), "#101010");
+  for (const role of ["pro", "danger", "success", "warning"]) {
+    const keys = changed({ [role]: "#3355ff" });
+    assert(keys.length && keys.every((k) => k.startsWith(role === "pro" ? "--accent-pro-" : "--" + role + "-")), role + ": " + keys.join(" "));
+  }
+  assert.deepStrictEqual(changed({ "--bg-000": "#0d0d0d" }), ["--bg-000"]);
+  assert.strictEqual(colors.overlay(base, { "--bg-000": "#0d0d0d" }, true)["--bg-000"], "0 0% 5.1%");
+  assert.deepStrictEqual(changed({}), []);
+  assert(colors.overlay({ "--x": "1" }, { accent: "#ff0000" }, false)["--accent-brand"], "a theme without surface or text still takes an accent");
+
   console.log("themes colors ok");
 })().catch((e) => { console.error(e); process.exit(1); });

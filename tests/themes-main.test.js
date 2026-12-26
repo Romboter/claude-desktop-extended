@@ -37,11 +37,11 @@ const saved = () => JSON.parse(fs.readFileSync(cfgFile, "utf8"));
   fs.writeFileSync(cfgFile, "{nope");
   let t = boot(offline);
   let s = await t.c.state();
-  assert.deepStrictEqual(Object.keys(s), ["active", "previous", "missing", "options", "favorites", "sources", "themes", "scenes", "errors"]);
+  assert.deepStrictEqual(Object.keys(s), ["active", "previous", "missing", "options", "favorites", "sources", "themes", "scenes", "overlays", "errors"]);
   assert(fs.statSync(path.join(userData, "themes.d")).isDirectory()); // made at start
   assert.strictEqual(s.active, "");
   assert.strictEqual(s.missing, "");
-  assert.deepStrictEqual(s.options, { backdrop: "", animations: true, frostPanel: false, frostField: false });
+  assert.deepStrictEqual(s.options, { backdrop: "", animations: true, frostPanel: false, frostField: false, overlay: "" });
   const row = (id, title, on, installed, url = "") => ({ id, title, on, installed, update: false, removable: false, url, error: null });
   const builtin = (installed) => [
     row("claude", "Claude Extended", true, installed),
@@ -99,7 +99,7 @@ const saved = () => JSON.parse(fs.readFileSync(cfgFile, "utf8"));
   assert.deepStrictEqual(s.favorites, []);
 
   s = await t.c.options({ backdrop: "aurora", frostPanel: true, animations: "no", junk: 1 });
-  assert.deepStrictEqual(s.options, { backdrop: "aurora", animations: true, frostPanel: true, frostField: false });
+  assert.deepStrictEqual(s.options, { backdrop: "aurora", animations: true, frostPanel: true, frostField: false, overlay: "" });
   s = await t.c.options({ backdrop: "../x" });
   assert.strictEqual(s.options.backdrop, "aurora");
 
@@ -278,6 +278,39 @@ const saved = () => JSON.parse(fs.readFileSync(cfgFile, "utf8"));
     await until("color:red");
     fs.writeFileSync(path.join(dir, "mine.jsonc"), '{ "light": {"--bg-100":"#112233"}, "customCss": "a{color:blue}" }');
     await until("color:blue");
+
+    // ---------- wallpaper overlay ----------
+    const over = (o) => fs.writeFileSync(path.join(dir, "wall.json"), JSON.stringify(o));
+    const reloaded = async (test) => { for (let i = 0; i < 100; i++) { v = await w.c.state(); if (test()) return; await new Promise((r) => setTimeout(r, 10)); } assert.fail("no reload"); };
+    over({ hidden: true, surface: "#101010" });
+    await reloaded(() => v.overlays.length);
+    assert.deepStrictEqual([v.overlays, v.errors.map((e) => e.file)], [[{ id: "own/wall", title: "wall" }], ["broken.json"]]);
+    assert(!v.themes.some((x) => x.id === "own/wall"));
+    v = await w.c.options({ overlay: "own/mine" }); // not an overlay
+    assert.strictEqual(v.options.overlay, "");
+    await w.c.apply("own/mine");
+    assert(!painted.includes("0 0% 6.3%"));
+    v = await w.c.options({ overlay: "own/wall" });
+    assert.strictEqual(v.options.overlay, "own/wall");
+    await until("0 0% 6.3%");
+    assert(painted.includes("color:blue"));
+    over({ hidden: true, surface: "#202020" }); // the tool writes it again
+    await until("0 0% 12.5%");
+    fs.rmSync(path.join(dir, "wall.json"));
+    await reloaded(() => !v.overlays.length);
+    for (let i = 0; i < 100 && painted.includes("0 0% 12.5%"); i++) await new Promise((r) => setTimeout(r, 10));
+    assert(!painted.includes("0 0% 12.5%") && painted.includes("color:blue"), "a missing overlay leaves the theme alone");
+    assert.strictEqual(v.options.overlay, "own/wall"); // kept, for when the file comes back
+    painted = "";
+    over({ hidden: true, surface: "#101010" });
+    await until("0 0% 6.3%");
+    await w.c.apply("");
+    painted = "";
+    over({ hidden: true, surface: "#202020" });
+    await new Promise((r) => setTimeout(r, 600));
+    assert.strictEqual(painted, ""); // no theme, nothing painted
+    await w.c.options({ overlay: "" });
+    fs.rmSync(path.join(dir, "wall.json"));
     v = await u.c.sync();
     assert.strictEqual(v.sources.find((x) => x.id === "own").error, null); // never downloaded
     fs.rmSync(path.join(dir, "mine.jsonc"));

@@ -86,4 +86,40 @@ function expand(mode, { adjust = true } = {}) { // adjust: false leaves faint te
   return Object.assign(out, hslVars(mode.overrides || {}));
 }
 
-module.exports = { ready, isFew, expand, hslVars };
+// ---------- overlay ----------
+// A few colors laid over a finished theme (wallpaper colors). Each color moves only the variables that belong to it.
+const NEUTRAL = /^--(bg|text|border|pictogram|oncolor)-|^--claude-(foreground|background|secondary|text|description)/;
+const OWNS = {
+  surface: NEUTRAL, text: NEUTRAL, accent: /^--accent-(?!pro)|^--brand-|^--claude-(accent|border)/, pro: /^--accent-pro-/,
+  danger: /^--danger-/, success: /^--success-/, warning: /^--warning-/,
+};
+const FROM = { surface: "--bg-100", text: "--text-000", accent: "--accent-brand", pro: "--accent-pro-100",
+  danger: "--danger-100", success: "--success-100", warning: "--warning-100" };
+
+function hexOf(value) { // "H S% L%" -> "#rrggbb"; anything else -> undefined
+  const m = /^\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%\s*$/.exec(String(value));
+  if (!m) return undefined;
+  const h = +m[1], s = m[2] / 100, l = m[3] / 100, a = s * Math.min(l, 1 - l);
+  return toHex([0, 8, 4].map((n) => { const k = (n + h / 30) % 12; return 255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))); }));
+}
+
+// partial: any of surface, text, accent, pro, danger, success, warning as #rrggbb, and --vars. dark is the mode
+// vars are for, used only when they give no surface or text to build on.
+function overlay(vars, partial, dark) {
+  const out = { ...vars }, named = Object.keys(OWNS).filter((k) => partial[k] !== undefined);
+  if (named.length) {
+    const mode = {};
+    for (const [k, v] of Object.entries(FROM)) {
+      const color = partial[k] ?? hexOf(vars[v]);
+      if (color) mode[k] = color;
+    }
+    mode.surface ??= dark ? "#262624" : "#faf9f5";
+    mode.text ??= dark ? "#faf9f5" : "#141413";
+    const full = expand(mode, { adjust: false });
+    for (const [k, v] of Object.entries(full)) if (named.some((n) => OWNS[n].test(k))) out[k] = v;
+  }
+  const own = Object.entries(partial).filter(([k]) => k.startsWith("--"));
+  return Object.assign(out, hslVars(Object.fromEntries(own)));
+}
+
+module.exports = { ready, isFew, expand, hslVars, overlay };
