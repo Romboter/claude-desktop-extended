@@ -13,6 +13,9 @@
   var NETWORK = /fetch failed|net::|ENOTFOUND|EAI_AGAIN|ECONN|ENET|EHOST|ETIMEDOUT|timeout|timed out/i;
   // set by the preview bar's Cancel: the details page to show when Settings comes back
   var resume = null;
+  // themes.d is edited in other apps, so the page asks again when the window comes back
+  var back = null;
+  window.addEventListener("focus", function () { if (back) back(); });
   window.__cdxThemesReopen = function (id) {
     resume = id;
     var tries = 0;
@@ -498,6 +501,11 @@
       panel.scrollTop = scroll;
     }
     resume = null;
+    back = function () {
+      if (!panel.isConnected || syncing || !state) return;
+      // redrawn only for news, so focus and what is half typed stay put
+      call("state").then(function (s) { if (JSON.stringify(s) !== JSON.stringify(state)) { state = s; draw(); } }, function () {});
+    };
     draw();
     refresh().then(sync); // sync downloads the themes the first time the page is opened
   }

@@ -289,6 +289,13 @@ const DRIVER = String.raw`
     ok(over().options.length === 2 && over().value === "" && !$("option b") && panel.textContent.indexOf(folderHint) < 0, "a chosen overlay that is gone shows as Off");
     calls.length = 0; over().value = "own/wall"; over().dispatchEvent(new Event("change")); await sleep(150);
     ok(called("options", { overlay: "own/wall" }) && over().value === "own/wall", "choosing an overlay");
+    // a file fixed in another app: the banner goes when the window is back
+    S.errors = [{ file: "x.json", message: "bad" }]; await open();
+    var shown = /x\.json: bad/.test(panel.textContent);
+    var search = $(".cdx-search"); window.dispatchEvent(new Event("focus")); await sleep(150);
+    ok($(".cdx-search") === search, "focus with nothing new does not redraw");
+    S.errors = []; window.dispatchEvent(new Event("focus")); await sleep(150);
+    ok(shown && !/x\.json: bad/.test(panel.textContent), "coming back to the window refreshes the banner");
     delete S.errors; delete S.overlays;
 
     // ---------- the custom CSS question ----------
