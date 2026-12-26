@@ -28,16 +28,24 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
   const ownDir = path.join(electron.app.getPath("userData"), "themes.d");
   const cfg = store.readConfig(cfgFile);
   const errors = {}, updates = {};
-  let themes = new Map(), loaded, pending = null, chain = Promise.resolve();
+  let themes = new Map(), stored = new Map(), loaded, pending = null, chain = Promise.resolve();
   // Few-color themes need the helper, an ES module, so the first load waits for it and so does every channel.
+  const merge = () => { themes = new Map([...stored, ...loaded.themes]); };
+  // Their own folder alone is read again when a file in it changes: the downloads hold hundreds of themes.
+  const rescanOwn = () => { loaded = own.load(ownDir, loaded); merge(); };
   function scan() {
-    loaded = own.load(ownDir, loaded);
     // a downloaded folder named "own" is not the user's: it would skip the question about its CSS
-    themes = new Map([...[...store.loadThemes(root)].filter(([id]) => !id.startsWith("own/")), ...loaded.themes]);
+    stored = new Map([...store.loadThemes(root)].filter(([id]) => !id.startsWith("own/")));
+    rescanOwn();
   }
   const ready = colors.ready().then(() => {
     try { fs.mkdirSync(ownDir, { recursive: true }); } catch (e) { api.log("could not make " + ownDir + ":", e.message); }
     scan();
+    own.watch(ownDir, () => {
+      rescanOwn();
+      if (preview && !themes.has(preview.id)) cancel().catch((e) => api.log(e.message));
+      else engine.apply().catch((e) => api.log(e.message));
+    });
   });
   const after = (fn) => async (...args) => { await ready; return fn(...args); };
   const handle = (name, fn) => api.handle(name, after(fn));
@@ -208,7 +216,7 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
       if (!sources.meta(root, id)?.url || cfg.repos.some((r) => r.id === id)) continue;
       if ([cfg.active, cfg.previous].some((x) => x.startsWith(id + "/"))) continue;
       fs.rmSync(path.join(root, id), { recursive: true, force: true });
-      for (const key of [...themes.keys()]) if (key.startsWith(id + "/")) themes.delete(key);
+      for (const key of [...themes.keys()]) if (key.startsWith(id + "/")) { themes.delete(key); stored.delete(key); }
     }
   }
 

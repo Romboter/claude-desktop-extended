@@ -57,4 +57,38 @@ async function remove(dir, loaded, id, trash) {
   fs.renameSync(file + ".tmp", file);
 }
 
-module.exports = { load, remove };
+// Calls onChange once a burst of changes in dir has settled. Its parent is watched too: dir can be deleted and
+// made again, and the watch on the old one says nothing about the new one.
+function watch(dir, onChange, { delay = 300 } = {}) {
+  let inner = null, outer = null, seen = "", timer = null, closed = false;
+  const fire = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { try { onChange(); } catch (e) { log("after a change in " + dir + ": " + e.message); } }, delay);
+  };
+  const identity = () => { try { const s = fs.statSync(dir, { bigint: true }); return s.ino + ":" + s.birthtimeNs; } catch { return ""; } };
+  function open(target, listener) {
+    try {
+      const w = fs.watch(target, { persistent: false }, listener);
+      w.on("error", () => { w.close(); if (inner === w) { inner = null; arm(); } }); // Windows: EPERM when it is deleted
+      return w;
+    } catch (e) { log("cannot watch " + target + ": " + e.message); return null; }
+  }
+  function arm() { // -> true if dir is not the one that was being watched
+    const now = identity();
+    if (closed || now === seen && (inner || !now)) return false;
+    inner?.close();
+    seen = now;
+    inner = now ? open(dir, () => { arm(); fire(); }) : null;
+    return true;
+  }
+  arm();
+  const parent = path.dirname(dir);
+  outer = open(parent, (_e, name) => {
+    // Windows: a watch on a deleted directory reports without end, so it is closed
+    if (!fs.existsSync(parent)) outer.close();
+    if ((!name || name === path.basename(dir)) && arm()) fire();
+  });
+  return { close() { closed = true; clearTimeout(timer); inner?.close(); outer?.close(); } };
+}
+
+module.exports = { load, remove, watch };

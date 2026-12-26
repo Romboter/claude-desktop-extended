@@ -268,6 +268,16 @@ const saved = () => JSON.parse(fs.readFileSync(cfgFile, "utf8"));
     v = await u.c.apply("own/mine");
     assert.deepStrictEqual([v.active, v.ask], ["own/mine", undefined]); // your own CSS never asks
     await assert.rejects(async () => u.c.source("own", false), /unknown source/);
+    // an edit repaints within a second
+    let painted = "";
+    const win = { isDestroyed: () => false, getURL: () => "https://claude.ai/new", once() {}, on() {},
+      removeInsertedCSS: async () => {}, insertCSS: async (text) => { painted = text; return "k"; }, executeJavaScript: async () => {} };
+    const w = boot(offline, [win]);
+    await w.c.state();
+    const until = async (want) => { for (let i = 0; i < 100 && !painted.includes(want); i++) await new Promise((r) => setTimeout(r, 10)); assert(painted.includes(want), want); };
+    await until("color:red");
+    fs.writeFileSync(path.join(dir, "mine.jsonc"), '{ "light": {"--bg-100":"#112233"}, "customCss": "a{color:blue}" }');
+    await until("color:blue");
     v = await u.c.sync();
     assert.strictEqual(v.sources.find((x) => x.id === "own").error, null); // never downloaded
     fs.rmSync(path.join(dir, "mine.jsonc"));

@@ -52,6 +52,35 @@ const write = (f, text) => fs.writeFileSync(path.join(dir, f), text);
   assert.strictEqual(fs.readFileSync(path.join(dir, "set.json"), "utf8"), before);
   assert(!fs.existsSync(path.join(dir, "set.json.before-remove")));
 
+  // ---------- watch ----------
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let calls = 0;
+  const w = own.watch(dir, () => calls++, { delay: 100 });
+  // waits for the calls a step causes to arrive and settle
+  const after = async (step) => { await sleep(200); calls = 0; await step(); await sleep(400); return calls; };
+  assert.strictEqual(await after(async () => { for (let i = 0; i < 10; i++) { write("w.json", '{"n":' + i + "}"); await sleep(20); } }), 1);
+  assert.strictEqual(await after(() => { write("w.tmp", "{}"); fs.renameSync(path.join(dir, "w.tmp"), path.join(dir, "w.json")); }), 1);
+  assert.strictEqual(await after(() => write("reload", "")), 1);
+  assert(await after(async () => { fs.rmSync(dir, { recursive: true, force: true }); await sleep(250); fs.mkdirSync(dir); }) >= 1);
+  assert.strictEqual(await after(() => write("again.json", "{}")), 1);
+  w.close();
+  assert.strictEqual(await after(() => write("late.json", "{}")), 0);
+
+  // Windows keeps reporting a deleted folder: the parent's watch has to close
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), "cdx-top-")), sub = path.join(top, "themes.d");
+  fs.mkdirSync(sub);
+  const real = fs.watch;
+  let events = 0;
+  fs.watch = (p, o, l) => real(p, o, (...a) => { events++; l(...a); });
+  const w2 = own.watch(sub, () => {}, { delay: 50 });
+  fs.watch = real;
+  fs.rmSync(top, { recursive: true, force: true });
+  await sleep(300);
+  events = 0;
+  await sleep(300);
+  assert.strictEqual(events, 0);
+  w2.close();
+
   fs.rmSync(dir, { recursive: true, force: true });
   console.log("themes own ok");
 })().catch((e) => { console.error(e); process.exit(1); });
