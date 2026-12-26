@@ -5,6 +5,7 @@ const path = require("path");
 const crypto = require("crypto");
 const store = require("./store");
 const sources = require("./sources");
+const own = require("./own");
 const css = require("./css");
 const colors = require("./colors");
 const { createEngine } = require("./engine");
@@ -14,6 +15,8 @@ const BUILTIN = [
   { id: "tinted", title: "tinted-theming", url: "https://github.com/tinted-theming/schemes" },
   { id: "noctalia", title: "Noctalia", url: "https://github.com/noctalia-dev/community-palettes" },
 ];
+// the user's own themes: always on, never downloaded
+const LOCAL = [{ id: "own", title: "Added by you" }];
 // the fork quick picker's set: surface, text, accent, pro, danger, warning, success
 const SWATCHES = ["--bg-000", "--text-000", "--accent-brand", "--accent-pro-100", "--danger-100", "--warning-100", "--success-100"];
 const FEW_SWATCHES = ["surface", "text", "accent", "pro", "danger", "warning", "success"];
@@ -22,11 +25,20 @@ const https = (u) => (typeof u === "string" && /^https:\/\//.test(u) ? u : "");
 function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { signal: AbortSignal.timeout(30000) })) {
   const cfgFile = path.join(electron.app.getPath("userData"), "cdx-themes.json");
   const root = api.dataDir();
+  const ownDir = path.join(electron.app.getPath("userData"), "themes.d");
   const cfg = store.readConfig(cfgFile);
   const errors = {}, updates = {};
-  let themes = new Map(), pending = null, chain = Promise.resolve();
+  let themes = new Map(), loaded, pending = null, chain = Promise.resolve();
   // Few-color themes need the helper, an ES module, so the first load waits for it and so does every channel.
-  const ready = colors.ready().then(() => { themes = store.loadThemes(root); });
+  function scan() {
+    loaded = own.load(ownDir, loaded);
+    // a downloaded folder named "own" is not the user's: it would skip the question about its CSS
+    themes = new Map([...[...store.loadThemes(root)].filter(([id]) => !id.startsWith("own/")), ...loaded.themes]);
+  }
+  const ready = colors.ready().then(() => {
+    try { fs.mkdirSync(ownDir, { recursive: true }); } catch (e) { api.log("could not make " + ownDir + ":", e.message); }
+    scan();
+  });
   const after = (fn) => async (...args) => { await ready; return fn(...args); };
   const handle = (name, fn) => api.handle(name, after(fn));
   let preview = null; // {id, mode, sender, win, view, place}: held in memory only, so a restart forgets it
@@ -54,7 +66,7 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
     return s;
   };
   const isOn = (id) => cfg.on[id] !== false;
-  const shown = (id) => { const source = id.split("/")[0]; return isOn(source) && list().some((s) => s.id === source) && !themes.get(id).hidden; };
+  const shown = (id) => { const source = id.split("/")[0]; return isOn(source) && [...LOCAL, ...list()].some((s) => s.id === source) && !themes.get(id).hidden; };
 
   function entry(id) {
     // A few-color theme that gives all seven is listed from them, without expanding it; one that leaves some
@@ -89,7 +101,7 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
   let asking = ""; // the theme an apply is waiting on
   const sha = (text) => crypto.createHash("sha256").update(text).digest("hex");
   function outsideCss(id) {
-    if (!id || !themes.has(id) || BUILTIN.some((b) => b.id === id.split("/")[0])) return "";
+    if (!id || !themes.has(id) || [...BUILTIN, { id: "own" }].some((b) => b.id === id.split("/")[0])) return "";
     return css.customCss(store.resolve(id, themes));
   }
   const cssAllowed = (id) => { const text = outsideCss(id); return !text || cfg.cssApproved[id] === sha(text); };
@@ -119,12 +131,13 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
     missing: missing(),
     options: options(),
     favorites: cfg.favorites.slice(),
-    sources: list().map((s) => ({
+    sources: [...list().map((s) => ({
       id: s.id, title: s.title, on: isOn(s.id), installed: sources.installed(root, s.id),
       update: isOn(s.id) && !!updates[s.id], removable: !!s.removable, url: s.url, error: errors[s.id] || null,
-    })),
+    })), ...LOCAL.map((s) => ({ ...s, local: true, on: true, installed: null, update: false, removable: false, url: "", error: null }))],
     themes: [...themes.keys()].filter(shown).map(entry),
     scenes: css.scenes(),
+    errors: loaded.errors.slice(),
     ...ask(),
   });
 
@@ -138,7 +151,7 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
     return src;
   }
   async function reload() {
-    themes = store.loadThemes(root);
+    scan();
     await engine.apply();
     return state();
   }
@@ -203,10 +216,10 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
     const { repo, name, url } = sources.parseRepo(link), same = (u) => String(u).toLowerCase() === url.toLowerCase();
     if (cfg.repos.some((r) => same(r.url))) throw new Error("that repo is already added");
     // a repo removed and added again takes its old folder back, so its favorites return
-    let id = folders().find((f) => same(sources.meta(root, f)?.url) && !cfg.repos.some((r) => r.id === f));
+    let id = folders().find((f) => !store.RESERVED.includes(f) && same(sources.meta(root, f)?.url) && !cfg.repos.some((r) => r.id === f));
     if (!id) {
       const base = name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|-+$/g, "").slice(0, 60) || "repo";
-      const taken = new Set([...list().map((s) => s.id), ...folders()]);
+      const taken = new Set([...store.RESERVED, ...list().map((s) => s.id), ...folders()]);
       id = base;
       for (let n = 2; taken.has(id); n++) id = base + "-" + n;
     }

@@ -73,5 +73,12 @@ const LIGHT = { surface: "#faf4ee", text: "#2a2030", accent: "#e8a87c" };
   assert.strictEqual(child.dark["--bg-000"], "1 2% 3%");
   assert.strictEqual(css.hslHex(child.dark["--bg-100"]), DARK.surface);
   assert(css.build(store.resolve("s/few", themes), {}));
+  // adjust: false leaves the text as written; hex in a color variable is converted
+  const faint = { surface: "#ffffff", text: "#999999", accent: "#e8a87c" };
+  assert.strictEqual(colors.expand(faint, { adjust: false })["--text-000"], "0 0% 60%");
+  assert.notStrictEqual(colors.expand(faint)["--text-000"], "0 0% 60%");
+  const hexed = colors.expand({ ...faint, overrides: { "--bg-100": "#0D0D0D", "--claude-border": "#112233", "--x": "1 2% 3%" } });
+  assert.deepStrictEqual([hexed["--bg-100"], hexed["--claude-border"], hexed["--x"]], ["0 0% 5.1%", "#112233", "1 2% 3%"]);
+
   console.log("themes colors ok");
 })().catch((e) => { console.error(e); process.exit(1); });

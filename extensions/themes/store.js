@@ -11,6 +11,7 @@ const MAX_DEPTH = 8;
 const log = (msg) => console.log("[cdx themes] " + msg);
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 
+const RESERVED = ["own", "added"]; // the user's own sources: no repo may take these ids
 const defaults = () => ({ active: "", previous: "", favorites: [], backdrop: "", animations: true, frostPanel: false, frostField: false,
   cssApproved: {}, cssDeclined: {}, on: { claude: true, tinted: false, noctalia: false }, repos: [] });
 
@@ -30,7 +31,7 @@ function readConfig(file) {
     else if (Array.isArray(d) ? Array.isArray(v) : typeof v === typeof d) cfg[k] = v;
   }
   // a repo's id names a folder, so it is checked like any other name
-  cfg.repos = cfg.repos.filter((r) => isObj(r) && typeof r.id === "string" && NAME_RE.test(r.id) && !(r.id in defaults().on) && typeof r.url === "string" && typeof r.title === "string");
+  cfg.repos = cfg.repos.filter((r) => isObj(r) && typeof r.id === "string" && NAME_RE.test(r.id) && !(r.id in defaults().on) && !RESERVED.includes(r.id) && typeof r.url === "string" && typeof r.title === "string");
   return cfg;
 }
 
@@ -109,7 +110,7 @@ function validate(theme) { // -> reason it is refused, or null
 const FEW = ["surface", "text", "accent", "pro", "danger", "success", "warning"];
 const unexpanded = new WeakMap(); // theme -> {light, dark} as written
 
-function lazy(theme) {
+function lazy(theme, adjust) {
   const given = {};
   for (const m of ["light", "dark"]) {
     const few = theme[m];
@@ -117,9 +118,18 @@ function lazy(theme) {
     for (const k of FEW) if (few[k] !== undefined && !/^#[0-9a-f]{6}$/i.test(few[k])) throw new Error(k + " is not a #rrggbb color");
     given[m] = few;
     let out;
-    Object.defineProperty(theme, m, { enumerable: true, get: () => out || (out = colors.expand(few)) });
+    Object.defineProperty(theme, m, { enumerable: true, get: () => out || (out = colors.expand(few, { adjust })) });
   }
   if (given.light || given.dark) unexpanded.set(theme, given);
+}
+
+// Checks a theme and readies it for use, in place. Throws the reason it is refused.
+function prepare(theme, { adjust = true } = {}) {
+  const reason = validate(theme);
+  if (reason) throw new Error(reason);
+  for (const m of [theme, theme.light, theme.dark]) if (isObj(m) && !colors.isFew(m)) Object.assign(m, colors.hslVars(m));
+  lazy(theme, adjust);
+  return theme;
 }
 
 // The colors of a theme that needs no expanding to be listed: {light, dark}, else null.
@@ -141,10 +151,7 @@ function loadThemes(rootDir) { // rootDir/<source>/<name>/theme.json -> Map "sou
     const id = source + "/" + name;
     try {
       const theme = JSON.parse(fs.readFileSync(path.join(rootDir, source, name, "theme.json"), "utf8"));
-      const reason = validate(theme);
-      if (reason) throw new Error(reason);
-      lazy(theme);
-      themes.set(id, theme);
+      themes.set(id, prepare(theme));
     } catch (e) { log("skipping theme " + id + ": " + e.message); }
   }
   return themes;
@@ -195,4 +202,4 @@ function effective(id, themes, seen) {
 
 const resolve = (id, themes) => (themes.has(id) ? effective(id, themes, new Set()) : null);
 
-module.exports = { readConfig, writeConfig, loadThemes, resolve, validate, variants, fewColors };
+module.exports = { readConfig, writeConfig, loadThemes, resolve, validate, prepare, variants, fewColors, RESERVED };

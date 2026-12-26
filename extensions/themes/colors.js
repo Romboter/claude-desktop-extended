@@ -52,8 +52,12 @@ function hsl(hex) {
   return `${+(h * 60).toFixed(1)} ${+(d ? (d / (1 - Math.abs(2 * l - 1))) * 100 : 0).toFixed(1)}% ${+(l * 100).toFixed(1)}%`;
 }
 
+// "#rrggbb" in a color variable is written the way the app reads it. --claude-* stays hex.
+const hslVars = (map) => Object.fromEntries(Object.entries(map).map(([k, v]) =>
+  [k, k.startsWith("--") && !k.startsWith("--claude-") && /^#[0-9a-f]{6}$/i.test(v) ? hsl(v) : v]));
+
 // The colors say which way the ramp runs, not the slot they sit in: a scheme with one palette serves both modes.
-function expand(mode) { // throws on a color it can't use
+function expand(mode, { adjust = true } = {}) { // adjust: false leaves faint text as written. Throws on a color it can't use
   const dark = lum(mode.text) > lum(mode.surface), side = dark ? "dark" : "light", roles = {};
   for (const k of ["accent", "danger", "success", "warning", "pro"]) if (mode[k] !== undefined) roles[k] = mode[k];
   const { theme } = makeColors({ label: "t", only: side, [side]: { gray: { anchors: { "surface-0": mode.surface, "text-primary": mode.text } }, roles } });
@@ -66,7 +70,7 @@ function expand(mode) { // throws on a color it can't use
   for (const [k, stops] of Object.entries(TABLE)) hex[k] = at(stops[dark ? 1 : 0]);
   for (const [k, [stop, keep]] of Object.entries(DEEPER)) hex[k] = dark ? mix(hex["bg-100"], "#000000", keep) : at(stop);
   const grounds = [hex["bg-000"], hex["bg-100"], hex["bg-200"]];
-  for (const k of Object.keys(hex)) if (k.startsWith("text-")) hex[k] = readable(hex[k], grounds);
+  for (const k of Object.keys(hex)) if (adjust && k.startsWith("text-")) hex[k] = readable(hex[k], grounds);
   hex["brand-900"] = "#000000";
   Object.assign(hex, { "pictogram-100": hex["text-000"], "pictogram-200": hex["text-200"], "pictogram-300": hex["text-400"], "pictogram-400": hex["bg-300"] });
 
@@ -79,7 +83,7 @@ function expand(mode) { // throws on a color it can't use
     "text-100": hex["text-000"], "text-200": hex["text-200"], "text-400": hex["text-400"], "text-500": hex["text-400"],
     "description-text": hex["text-200"],
   })) out["--claude-" + k] = v;
-  return Object.assign(out, mode.overrides);
+  return Object.assign(out, hslVars(mode.overrides || {}));
 }
 
-module.exports = { ready, isFew, expand };
+module.exports = { ready, isFew, expand, hslVars };

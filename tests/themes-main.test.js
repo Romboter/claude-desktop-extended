@@ -37,7 +37,8 @@ const saved = () => JSON.parse(fs.readFileSync(cfgFile, "utf8"));
   fs.writeFileSync(cfgFile, "{nope");
   let t = boot(offline);
   let s = await t.c.state();
-  assert.deepStrictEqual(Object.keys(s), ["active", "previous", "missing", "options", "favorites", "sources", "themes", "scenes"]);
+  assert.deepStrictEqual(Object.keys(s), ["active", "previous", "missing", "options", "favorites", "sources", "themes", "scenes", "errors"]);
+  assert(fs.statSync(path.join(userData, "themes.d")).isDirectory()); // made at start
   assert.strictEqual(s.active, "");
   assert.strictEqual(s.missing, "");
   assert.deepStrictEqual(s.options, { backdrop: "", animations: true, frostPanel: false, frostField: false });
@@ -47,7 +48,8 @@ const saved = () => JSON.parse(fs.readFileSync(cfgFile, "utf8"));
     row("tinted", "tinted-theming", false, null, "https://github.com/tinted-theming/schemes"),
     row("noctalia", "Noctalia", false, null, "https://github.com/noctalia-dev/community-palettes"),
   ];
-  assert.deepStrictEqual(s.sources, builtin(null));
+  const mine = { ...row("own", "Added by you", true, null), local: true };
+  assert.deepStrictEqual(s.sources, [...builtin(null), mine]);
   assert.deepStrictEqual(s.themes, []);
   assert(s.scenes.some((x) => x.id === "aurora"));
 
@@ -58,7 +60,7 @@ const saved = () => JSON.parse(fs.readFileSync(cfgFile, "utf8"));
   t = boot(online);
   const [a, b] = await Promise.all([t.c.sync(), t.c.sync()]); // two pages opening at once
   assert.deepStrictEqual(a, b);
-  assert.deepStrictEqual(a.sources, builtin("v1"));
+  assert.deepStrictEqual(a.sources, [...builtin("v1"), mine]);
   assert.deepStrictEqual(a.themes.map((x) => x.id), ["claude/catppuccin-mocha", "claude/gta-vi"]); // hidden left out
   const gta = a.themes[1];
   assert.deepStrictEqual(Object.keys(gta), ["id", "title", "description", "tags", "light", "dark", "version", "author", "repository", "info", "changelog", "backdrop"]);
@@ -248,6 +250,29 @@ const saved = () => JSON.parse(fs.readFileSync(cfgFile, "utf8"));
     await channels.apply("claude/gta-vi"); // picker or list mid-preview: it wins
     assert.strictEqual(views.length, 0);
     assert.strictEqual(shown(), own);
+  }
+
+  // ---------- the themes folder ----------
+  {
+    const dir = path.join(userData, "themes.d");
+    fs.writeFileSync(path.join(dir, "mine.jsonc"), '{ // mine\n "light": {"--bg-100":"#112233"}, "customCss": "a{color:red}" }');
+    fs.writeFileSync(path.join(dir, "broken.json"), "{ half");
+    fs.writeFileSync(cfgFile, "{}");
+    // a folder downloaded under the reserved name is not taken for the user's own
+    fs.mkdirSync(path.join(userData, "data", "own", "planted"), { recursive: true });
+    fs.writeFileSync(path.join(userData, "data", "own", "planted", "theme.json"), '{"customCss":"a{}"}');
+    const u = boot(offline);
+    let v = await u.c.state();
+    assert(v.themes.some((x) => x.id === "own/mine") && !v.themes.some((x) => x.id === "own/planted"));
+    assert.deepStrictEqual(v.errors.map((e) => e.file), ["broken.json"]);
+    v = await u.c.apply("own/mine");
+    assert.deepStrictEqual([v.active, v.ask], ["own/mine", undefined]); // your own CSS never asks
+    await assert.rejects(async () => u.c.source("own", false), /unknown source/);
+    v = await u.c.sync();
+    assert.strictEqual(v.sources.find((x) => x.id === "own").error, null); // never downloaded
+    fs.rmSync(path.join(dir, "mine.jsonc"));
+    fs.rmSync(path.join(dir, "broken.json"));
+    fs.rmSync(path.join(userData, "data", "own"), { recursive: true });
   }
 
   fs.writeFileSync(cfgFile, JSON.stringify({ active: "claude/gone" }));
@@ -534,7 +559,7 @@ async function sourceKinds() {
   fs.writeFileSync(path.join(dir, "cdx-themes.json"), JSON.stringify({ on: 3, repos: [{ id: "../x", title: "x", url: "https://github.com/a/b" }, null] }));
   boot2();
   s = await call("state");
-  assert.deepStrictEqual(s.sources.map((x) => x.id), ["claude", "tinted", "noctalia"]);
+  assert.deepStrictEqual(s.sources.map((x) => x.id), ["claude", "tinted", "noctalia", "own"]);
   assert.strictEqual(src(s, "claude").on, true);
   fs.rmSync(dir, { recursive: true, force: true });
 }
