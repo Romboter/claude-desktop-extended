@@ -59,6 +59,22 @@ function cssProblem(text) {
   return null;
 }
 
+// A <style> in an SVG applies to the whole page. css.js holds it to the backdrop by putting a selector in front
+// of each rule, so only what that reliably holds is let through. Read on the text as written, as css.js reads it.
+const HELD_AT = /@(?!(keyframes\s+[A-Za-z_][\w-]*|media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\))\s*\{)/;
+function styleProblem(text) {
+  let problem = null;
+  // bare <style> with plain text inside: no tags, comments or character references for the parser to read differently
+  const rest = text.replace(/<style>([^<&]*)<\/style>/g, (_, css) => {
+    if (HELD_AT.test(css)) problem = "an at-rule in a style";
+    else if (/["'\\]|\/\*/.test(css)) problem = "a quote, escape or comment in a style";
+    // a selector that starts with a sibling combinator reaches past the backdrop
+    else if ([...css.matchAll(/([^{};]*)\{/g)].some(([, sel]) => sel.split(",").some((x) => /^\s*[~+|]/.test(x)))) problem = "a selector that cannot be scoped";
+    return "";
+  });
+  return problem || (/<\/?style|<[!?]/i.test(rest) ? "a style or comment that cannot be scoped" : null);
+}
+
 function markupProblem(text) {
   const s = text.replace(/&#(x[0-9a-f]+|\d+);?/gi, (_, n) => String.fromCodePoint(Math.min(n[0] === "x" || n[0] === "X" ? parseInt(n.slice(1), 16) : +n, 0x10ffff)))
     .replace(/\sxmlns(:\w+)?\s*=\s*(["'])http:\/\/www\.w3\.org\/[^"']*\2/gi, "");
@@ -67,7 +83,7 @@ function markupProblem(text) {
   if (/[\s/"'`]on[a-z]+\s*=/i.test(s)) return "an event handler";
   if (/attributeName\s*=\s*["']?\s*(on|(xlink:)?href)/i.test(s)) return "an animated link or handler";
   for (const [, v] of s.matchAll(/(?:href|src)\s*=\s*["']?\s*([^"'\s>]*)/gi)) if (!SAFE_HREF.test(v)) return "a remote or script link";
-  return cssProblem(s);
+  return styleProblem(text) || cssProblem(s);
 }
 
 function validate(theme) { // -> reason it is refused, or null

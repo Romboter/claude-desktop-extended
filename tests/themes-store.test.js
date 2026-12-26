@@ -68,6 +68,25 @@ assert.strictEqual(store.validate({
   backdrop: { svg: '<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g"/></defs><rect fill="url(#g)"/><use href="#g"/></svg>' },
 }), null);
 
+// a backdrop's <style> applies to the whole page; css.js holds it by prefixing selectors, so what that cannot hold is refused
+const svg = (inner) => ({ backdrop: { svg: "<svg>" + inner + "</svg>" } });
+const held = [];
+for (const css of [
+  "@namespace x; body{display:none}", "@charset x; body{display:none}", "@layer a; body{display:none}", "@font-face{font-family:x}",
+  "@property --x{syntax:x}", "@media screen{a{}}", "@KEYFRAMES a{}", "@keyframes é{to{opacity:0}}", "@keyframes \"fade\"{to{opacity:0}}",
+  "~ *{display:none}", "+ div{display:none}", "a, ~ *{display:none}", "a{ ~ *{display:none}}", "a{ & ~ *{display:none}}",
+  "a::after{content:\"/*\"} b{} c::after{content:\"*/\"}", "a\\{ body{}", "/* x */ a{}",
+  "a{}&#125; body{display:none}", "&#64;namespace x; body{display:none}",
+]) held.push(svg("<style>" + css + "</style>"));
+for (const markup of [
+  "<STYLE>body{display:none}</STYLE>", "<style media=all>a{}</style>", "<style>body{display:none}</style >", "<style>body{display:none}",
+  "<style>a{}<g></g>body{}</style>", "<!--<style>--><style>body{display:none}</style>", "<g data-x=\"<style>\"/><?x ?>",
+]) held.push(svg(markup));
+assert.deepStrictEqual(held.filter((t) => !store.validate(t)).map((t) => t.backdrop.svg), []);
+assert.strictEqual(store.validate(svg("<style>.a > b ~ c, [data-paused] *{x:1}@keyframes k-1 {0%,50%{x:1}to{x:2}}@media (prefers-reduced-motion: reduce){*{animation:none}}</style>")), null);
+require("../extensions/themes/scenes");
+for (const { id } of globalThis.__cdbBackdropScenes.list()) assert.strictEqual(store.validate({ backdrop: globalThis.__cdbBackdropScenes.get(id) }), null, "shipped scene " + id);
+
 // loading: bad themes are skipped and named
 const root = path.join(tmp, "themes");
 const put = (rel, text) => { fs.mkdirSync(path.join(root, rel), { recursive: true }); fs.writeFileSync(path.join(root, rel, "theme.json"), text); };
