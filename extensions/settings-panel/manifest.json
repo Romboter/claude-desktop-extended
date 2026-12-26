@@ -1,5 +1,7 @@
 {
   "name": "settings-panel",
+  "repository": "https://github.com/Romboter/claude-desktop-extended/tree/main/extensions/settings-panel",
+  "title": "Extensions page",
   "version": "0.0.1",
   "main": "main.js",
   "page": "page.js",

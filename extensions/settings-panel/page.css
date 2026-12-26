@@ -85,6 +85,25 @@ textarea.cdx-in { height: auto; padding: 8px 10px; }
 .cdx-lrow.cdx-static:hover { background: none; }
 .cdx-lmid { flex: 1; min-width: 0; }
 .cdx-ltop { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cdx-restart { position: sticky; bottom: -24px; margin-bottom: -24px; background: linear-gradient(var(--x-warn-bg), var(--x-warn-bg)), var(--cdbx-surface, Canvas); z-index: 1; } /* -24px: the panel's bottom padding */
+.cdx-ldesc.cdx-failed { color: var(--x-bad, #d14343); }
+.cdx-crumbs { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
+.cdbx-panel .cdx-crumbs .cdx-crumb { margin: 0; }
+.cdx-log { font-size: 14px; max-width: 640px; }
+.cdx-log ul { padding-left: 20px; margin: 8px 0; }
+.cdx-log p { margin: 8px 0; }
+.cdbx-panel h1 .cdx-round { margin-left: 8px; vertical-align: top; }
+.cdx-star { display: inline-flex; padding: 3px; border: 0; border-radius: 6px; background: none; color: var(--x-muted); cursor: pointer; opacity: 0; }
+.cdx-lrow:hover .cdx-star, .cdx-lrow:focus-within .cdx-star, .cdx-star.cdx-fav-on { opacity: 1; }
+.cdx-star.cdx-fav-on { color: #d29a00; }
+.cdx-src { display: inline-flex; justify-content: flex-end; gap: 4px; min-width: 52px; flex: none; }
+.cdx-bar { margin-top: 12px; }
+.cdx-logo { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 4px; border: 0; border-radius: 6px; background: none; color: var(--x-muted); cursor: pointer; vertical-align: middle; }
+.cdx-logo svg { width: 16px; height: 16px; fill: currentColor; }
+.cdx-logo:hover { color: inherit; background: rgba(128,128,128,.2); }
+.cdx-check { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-top: 6px; }
+.cdx-lrows > .cdx-confirm { margin: 0; border-radius: 0; border-width: 1px 0 0; }
+.cdx-lmid > .cdx-link + .cdx-link { margin-left: 12px; }
 .cdx-ldesc { color: var(--x-muted); font-size: 13px; overflow-wrap: anywhere; }
 .cdx-long { white-space: pre-line; overflow-wrap: anywhere; }
 .cdx-ver { color: var(--x-muted); font-size: 13px; }

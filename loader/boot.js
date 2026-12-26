@@ -99,7 +99,10 @@ function isTrusted(e, cfg) {
 }
 const needsApproval = (e, cfg) => e.origin === "user" && RISKY.some((k) => e.m[k]) && !isTrusted(e, cfg);
 const API = 1; // the extension API this loader offers; a manifest "api" above it is refused. Raise it when adding to the API.
+// manifest or catalog entry "platforms": ["linux"]: the process.platform values it works on; none listed = all
+const runsHere = (m) => !Array.isArray(m.platforms) || m.platforms.includes(process.platform);
 function incompatible(e) { // "api" is the loader API it needs; "upstream": ["19.39.*"] lists the app versions it was tested on
+  if (!runsHere(e.m)) return "does not run on this operating system";
   const need = e.m.api === undefined ? 1 : e.m.api;
   if (!(Number.isInteger(need) && need <= API)) return "needs a newer Claude Extended (extension API " + need + ", this one has " + API + ")";
   if (!Array.isArray(e.m.upstream)) return null;
@@ -213,6 +216,8 @@ try {
       super(opts, ...rest);
     }
   }
+  // Electron's getAllWindows, fromId and getFocusedWindow skip windows whose constructor has any other name
+  Object.defineProperty(CdxBrowserWindow, "name", { value: "BrowserWindow" });
   // workers: fork through a shim that installs the source hook in the child before requiring the worker
   const shimFor = (modulePath) => {
     try {
@@ -376,6 +381,10 @@ const repoOf = (m) => {
   return /^https:\/\//.test(u) ? u : null;
 };
 const tagsOf = (m) => (Array.isArray(m.tags) ? m.tags : []).filter((t) => typeof t === "string" && t.trim()).map((t) => t.trim().slice(0, 24)).slice(0, 6);
+// manifest "info": the "More info" link, https only
+const infoOf = (m) => (/^https:\/\//.test(String(m.info || "")) ? String(m.info) : null);
+const catalogInfos = {};
+const catalogRepos = {}; // name -> source page, from the last catalog read
 const titleOf = (m) => (typeof m.title === "string" && m.title.trim().slice(0, 60)) || undefined; // readable name; "name" stays the id
 const detailsOf = (m) => (typeof m.details === "string" && m.details.trim().slice(0, 2000)) || undefined; // the fuller text behind "description"
 const deprecatedOf = (m) => (typeof m.deprecated === "string" && m.deprecated.trim().slice(0, 2000)) || undefined; // why it is deprecated
@@ -400,8 +409,9 @@ cdx.api = {
         return {
           name, title: titleOf(m), version: m.version, description: m.description, details: detailsOf(m), deprecated: deprecatedOf(m), core: !!m.core, origin: e.origin,
           authors: authorsOf(m), tags: tagsOf(m), favorite: (cfg.favorites || []).includes(name),
-          repository: repoOf(m),
+          repository: repoOf(m), info: infoOf(m), hasChangelog: fs.existsSync(path.join(e.dir, "CHANGELOG.md")),
           hasSaved: !!cfg[name] && Object.keys(cfg[name]).length > 0,
+          hasData: (!!cfg[name] && Object.keys(cfg[name]).length > 0) || fs.existsSync(dataDirOf(name)),
           appVersion: electron.app.getVersion(),
           needsApproval: needsApproval(e, cfg), pending: pendingOf(name, m),
           enabled: enabled.has(name), state: h && h.crashed ? "failed" : st.state, error: st.error || (h ? h.reason : undefined),
@@ -495,8 +505,9 @@ cdx.api = {
     return { restart: [...(cdx.cfg.enabled || [])].some((n) => cdx.status[n] && cdx.status[n].state === "blocked") };
   },
   setFavorite(name, on) {
-    const e = entryOf(String(name)), set = new Set(cdx.cfg.favorites || []);
-    if (on) set.add(e.name); else set.delete(e.name);
+    const set = new Set(cdx.cfg.favorites || []);
+    if (!NAME_RE.test(String(name))) throw new Error("unknown extension " + name);
+    if (on) set.add(String(name)); else set.delete(String(name));
     cdx.cfg.favorites = [...set];
     writeCfg();
   },
@@ -538,11 +549,21 @@ cdx.api = {
   },
   reveal(name) { const e = entryOf(String(name)); if (e.origin === "user") electron.shell.showItemInFolder(path.join(e.dir, "manifest.json")); },
   openSource(name) { // only the https source link the manifest declares
-    const u = repoOf(entryOf(String(name)).m);
+    const e = discover().find((x) => x.name === name), u = (e && repoOf(e.m)) || catalogRepos[name];
     if (!u) throw new Error("no source link");
     return electron.shell.openExternal(u);
   },
-  uninstall(name) { // user extensions only: delete the folder and everything the loader saved for it
+  changelog(name) { // the CHANGELOG.md the installed copy carries; "" when it has none or is not installed
+    const e = discover().find((x) => x.name === name);
+    if (!e) return "";
+    try { return rfs(path.join(e.dir, "CHANGELOG.md"), "utf8").slice(0, 100000); } catch { return ""; }
+  },
+  openInfo(name) {
+    const e = discover().find((x) => x.name === name), u = (e && infoOf(e.m)) || catalogInfos[name];
+    if (!u) throw new Error("no more-info link");
+    return electron.shell.openExternal(u);
+  },
+  uninstall(name, deleteData) { // user extensions only: delete the folder; settings and saved data stay unless asked
     const e = entryOf(String(name));
     if (e.origin !== "user") throw new Error(e.name + " is bundled and cannot be uninstalled");
     const root = path.resolve(userRoot()), dir = path.resolve(e.dir);
@@ -550,10 +571,9 @@ cdx.api = {
     const wasRunning = cdx.running.enabled.has(e.name) && !isLive(e.m);
     if ((cdx.cfg.enabled || []).includes(e.name)) cdx.api.setEnabled(e.name, false); // live ones tear down their page now
     fs.rmSync(dir, { recursive: true, force: true });
-    fs.rmSync(dataDirOf(e.name), { recursive: true, force: true });
+    if (deleteData === true) { fs.rmSync(dataDirOf(e.name), { recursive: true, force: true }); delete cdx.cfg[e.name]; }
     if (cdx.cfg.noticed) delete cdx.cfg.noticed[e.name];
     cdx.cfg.enabled = (cdx.cfg.enabled || []).filter((n) => n !== e.name);
-    delete cdx.cfg[e.name];
     if (cdx.cfg.trusted) delete cdx.cfg.trusted[e.name];
     writeCfg();
     delete cdx.status[e.name];
@@ -573,10 +593,10 @@ cdx.api = {
     const idx = JSON.parse(text), have = new Map(discover().map((e) => [e.name, e]));
     if (!idx || !Array.isArray(idx.extensions)) throw new Error("catalog has no extensions list");
     return idx.extensions
-      .filter((x) => x && NAME_RE.test(x.name || "") && /^https:\/\//i.test(x.url || "") && /^[a-f0-9]{64}$/i.test(x.sha256 || ""))
+      .filter((x) => x && NAME_RE.test(x.name || "") && /^https:\/\//i.test(x.url || "") && /^[a-f0-9]{64}$/i.test(x.sha256 || "") && (runsHere(x) || have.has(x.name)))
       .map((x) => {
         const e = have.get(x.name);
-        return { name: x.name, title: titleOf(x), version: x.version, description: x.description, details: detailsOf(x), deprecated: deprecatedOf(x), author: x.author, changelog: String(x.changelog || "").slice(0, 500), tags: tagsOf(x), url: x.url, sha256: x.sha256,
+        return { name: x.name, title: titleOf(x), version: x.version, description: x.description, details: detailsOf(x), deprecated: deprecatedOf(x), author: x.author, changelog: String(x.changelog || "").slice(0, 500), tags: tagsOf(x), url: x.url, sha256: x.sha256, repository: (catalogRepos[x.name] = repoOf(x)), info: (catalogInfos[x.name] = infoOf(x)), favorite: (cdx.cfg.favorites || []).includes(x.name),
           installed: e ? e.m.version || "unknown" : null, bundled: !!e && e.origin === "bundled" };
       });
   },

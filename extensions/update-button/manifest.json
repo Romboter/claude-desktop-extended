@@ -1,5 +1,7 @@
 {
   "name": "update-button",
+  "repository": "https://github.com/Romboter/claude-desktop-extended/tree/main/extensions/update-button",
+  "title": "Update button",
   "version": "0.1.0",
   "description": "Shows the Relaunch to update button as soon as an update is downloaded, without the app's usual wait.",
   "author": "Romboter",

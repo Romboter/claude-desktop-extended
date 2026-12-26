@@ -55,6 +55,12 @@ Start **Claude Extended** from your app menu. The official app stays as it was.
 
 Find them in **Settings → Extensions**.
 
+**Settings → Themes** restyles the whole app, and Ctrl+Shift+T opens a quick picker. The themes are downloaded the first time.
+
+The page's **Sources** button turns on more: tinted-theming (base16 and base24) and Noctalia, both off to start, or a GitHub repo you add by link. Each downloads when you turn it on and then works offline. Added repos are not reviewed, and their custom CSS asks before it applies.
+
+Your own themes go in the `themes.d` folder of the app's data folder (**Open themes folder** on the page), as JSON or JSONC files; saving one shows within a second. You can also add a theme by a link to a `.json`, `.jsonc` or `.zip` file, or from a zip. A theme marked `"hidden": true` that names a few colors can be laid over the active one under **Options → Colors from wallpaper**, so a wallpaper tool only has to rewrite that file.
+
 Core features are built in. Everything else lives in a separate catalog repo, `claude-desktop-extended-extensions`, so a broken extension never holds up a release.
 
 > The catalog is private for now, so **Browse catalog** does not work yet.
@@ -73,4 +79,4 @@ Core features are built in. Everything else lives in a separate catalog repo, `c
 
 MIT, see `LICENSE`.
 
-Parts of the Settings panel, `loader/profile.js` and `build/asar-integrity.js` come from [claude-desktop-extra](https://github.com/patrickjaja/claude-desktop-extra) by Patrick Jaja and its Windows build by stratosjl.
+Parts of the Settings panel, `loader/profile.js` and `build/asar-integrity.js` come from [claude-desktop-extra](https://github.com/patrickjaja/claude-desktop-extra) by Patrick Jaja and its Windows build by stratosjl. So does the theme engine; see `extensions/themes/NOTICE`.

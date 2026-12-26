@@ -115,4 +115,4 @@ function commit(stagingRoot, id, userRoot) { // -> {name, replaced}
   return { name: meta.name, replaced };
 }
 
-module.exports = { resolve, stage, commit, discard };
+module.exports = { resolve, stage, commit, discard, inspectTree, unzipCommand };

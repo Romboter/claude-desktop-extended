@@ -1,0 +1,153 @@
+<!doctype html>
+<!-- The quick picker (Ctrl+Shift+T). Ported from claude-desktop-extra (js/theme_picker_page.html), MIT License.
+     Deliberately achromatic and never themed, so a broken theme cannot hide the way out of it. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Themes</title>
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: #0e0e11; color: #e9e9ef; font: 14px/1.45 system-ui, sans-serif; }
+  header { padding: 16px 20px; border-bottom: 1px solid #2c2c35; }
+  input { width: 100%; padding: 8px 12px; border: 1px solid #2c2c35; border-radius: 8px; background: #1c1c23; color: inherit; font: inherit; }
+  main { flex: 1; overflow-y: auto; padding: 16px 20px; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+  button { font: inherit; color: inherit; cursor: pointer; border: 1px solid #2c2c35; border-radius: 10px; background: #15151a; }
+  button:hover { background: #1c1c23; }
+  :focus-visible { outline: 2px solid #e9e9ef; outline-offset: 2px; }
+  .card { display: flex; flex-direction: column; gap: 8px; padding: 12px; text-align: left; }
+  .card[aria-pressed="true"] { border-color: #e9e9ef; box-shadow: 0 0 0 1px #e9e9ef; }
+  .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .from { margin-top: -6px; color: #9a9aa5; font-size: 12px; }
+  .card { content-visibility: auto; contain-intrinsic-size: auto 92px; }
+  .strips { display: flex; gap: 6px; }
+  .strip { flex: 1; display: flex; align-items: center; gap: 3px; height: 24px; padding: 0 6px; min-width: 0; border-radius: 6px; box-shadow: inset 0 0 0 1px #ffffff1f; }
+  .strip b { width: 12px; height: 3px; margin-right: auto; border-radius: 2px; }
+  .strip i { width: 8px; height: 8px; border-radius: 50%; }
+  #note { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; color: #9a9aa5; }
+  #note button { padding: 4px 12px; }
+  #problems { margin: 0 0 12px; color: #9a9aa5; }
+  #ask pre { max-height: 50vh; overflow: auto; padding: 12px; border: 1px solid #2c2c35; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #ask button { padding: 6px 14px; margin-right: 8px; }
+  footer { padding: 10px 20px; border-top: 1px solid #2c2c35; color: #75757f; font-size: 12px; }
+</style>
+</head>
+<body>
+<header><input id="search" type="search" placeholder="Search themes" aria-label="Search themes" autocomplete="off" spellcheck="false"></header>
+<main>
+  <p id="note" role="status" hidden><span></span><button type="button" hidden>Retry</button></p>
+  <p id="problems" hidden></p>
+  <div id="ask" hidden><strong></strong><p>This theme comes from a repo, link or zip you added. Its CSS can hide or disguise parts of Claude, permission prompts included.</p><pre tabindex="0"></pre><button type="button">Apply without CSS</button><button type="button">Allow CSS</button></div>
+  <div id="grid"></div>
+</main>
+<footer>Enter applies &middot; Esc or Ctrl+Shift+T closes</footer>
+<script>
+"use strict";
+(function () {
+  var OFFLINE = "You need an internet connection to download themes";
+  var CLAUDE = { id: "", title: "Claude default", light: ["#ffffff", "#141413", "#d97757", "#6c5bb9", "#b53333", "#875a08", "#2f7613"], dark: ["#30302e", "#faf9f5", "#d97757", "#9b87f5", "#dd5353", "#d1a041", "#65bb30"] };
+  // only a failed connection reads as offline; any other error is shown as it is
+  var NETWORK = /fetch failed|net::|ENOTFOUND|EAI_AGAIN|ECONN|ENET|EHOST|ETIMEDOUT|timeout|timed out/i;
+  var api = window.cdxThemes, state = null, syncing = false, failed = "";
+  var search = document.getElementById("search"), grid = document.getElementById("grid"), note = document.getElementById("note");
+  var say = note.firstElementChild, retry = note.lastElementChild;
+  var ask = document.getElementById("ask"), answers = ask.querySelectorAll("button");
+
+  function el(tag, cls, text) { var n = document.createElement(tag); n.className = cls; if (text != null) n.textContent = text; return n; }
+  var sourceOf = function (t) { return t.id.split("/")[0]; };
+  function sourceRank(t) { var i = state.sources.map(function (s) { return s.id; }).indexOf(sourceOf(t)); return i < 0 ? state.sources.length : i; }
+  function sourceName(t) { var s = state.sources[sourceRank(t)]; return s ? s.title : sourceOf(t); }
+  function card(t, from) {
+    var b = el("button", "card"), strips = el("span", "strips");
+    b.type = "button";
+    b.dataset.id = t.id;
+    b.setAttribute("aria-pressed", String(state.active === t.id && !state.missing));
+    b.setAttribute("aria-label", t.title);
+    b.appendChild(el("span", "title", t.title));
+    if (from) b.appendChild(el("span", "from", from));
+    (t.gone ? [] : [t.light, t.dark]).forEach(function (c) {
+      var s = el("span", "strip");
+      s.style.backgroundColor = c[0];
+      var line = el("b", "");
+      line.style.backgroundColor = c[1]; s.appendChild(line);
+      c.slice(2).forEach(function (color) { var dot = el("i", ""); dot.style.backgroundColor = color; s.appendChild(dot); });
+      strips.appendChild(s);
+    });
+    b.appendChild(strips);
+    b.addEventListener("click", function () {
+      if (t.gone) return;
+      api.apply(t.id).then(take, function (e) { failed = String(e.message || e); draw(); });
+    });
+    return b;
+  }
+  function cards() { return [].slice.call(grid.children); }
+  function draw() {
+    var at = document.activeElement && document.activeElement.dataset.id, q = search.value.trim().toLowerCase();
+    var broken = state && state.sources.filter(function (s) { return s.error; })[0];
+    var text = failed || (broken ? (broken.installed ? "Could not update the themes: " + broken.error : NETWORK.test(broken.error) ? OFFLINE : "Could not download the themes: " + broken.error)
+      : syncing && !(state && state.themes.length) ? "Downloading themes..." : "");
+    grid.textContent = "";
+    if (state) {
+      // by name, so themes of one name sit together, ours first
+      var themes = state.themes.slice(), count = {};
+      if (state.active && !themes.some(function (t) { return t.id === state.active; })) themes.push({ id: state.active, title: state.active.split("/")[1], gone: true });
+      themes.sort(function (a, b) { return a.title.localeCompare(b.title) || sourceRank(a) - sourceRank(b); });
+      themes.forEach(function (t) { var k = t.title.toLowerCase(); count[k] = (count[k] || 0) + 1; });
+      var list = [CLAUDE].concat(themes).filter(function (t) {
+        return !q || (t.title + " " + t.id + " " + (t.id ? sourceName(t) : "") + " " + (t.description || "") + " " + (t.tags || []).join(" ")).toLowerCase().indexOf(q) >= 0;
+      });
+      list.forEach(function (t) { grid.appendChild(card(t, t.gone ? "its source is off or removed" : count[t.title.toLowerCase()] > 1 && t.id ? sourceName(t) : "")); });
+      if (!list.length && !text) text = "No themes match";
+    }
+    var n = (state && state.errors || []).length, problems = document.getElementById("problems");
+    problems.textContent = n === 1 ? "1 theme file has problems" : n + " theme files have problems";
+    problems.hidden = !n;
+    say.textContent = text;
+    note.hidden = !text;
+    retry.hidden = !(broken && !syncing);
+    var q_ = state && state.ask, was = !ask.hidden;
+    ask.hidden = !q_; grid.hidden = !!q_; search.disabled = !!q_;
+    if (q_) {
+      ask.querySelector("strong").textContent = "Allow custom CSS from " + q_.title + "?";
+      ask.querySelector("pre").textContent = q_.css;
+      if (!was) answers[0].focus();
+    } else if (was) search.focus();
+    if (at != null) cards().forEach(function (c) { if (c.dataset.id === at) c.focus(); });
+  }
+  function take(s) { state = s; failed = ""; draw(); }
+  function sync() {
+    syncing = true; draw();
+    api.sync().then(function (s) { syncing = false; take(s); }, function (e) { syncing = false; failed = String(e.message || e); draw(); });
+  }
+
+  [false, true].forEach(function (yes, i) {
+    answers[i].addEventListener("click", function () {
+      api.approveCss(state.ask.id, yes, state.ask.css).then(take, function (e) { failed = String(e.message || e); draw(); });
+    });
+  });
+  search.addEventListener("input", draw);
+  retry.addEventListener("click", sync);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" || (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "t")) { e.preventDefault(); api.close(); return; }
+    var all = cards(), i = all.indexOf(e.target);
+    if (e.target === search) {
+      if (e.key === "ArrowDown" && all[0]) { e.preventDefault(); all[0].focus(); }
+      if (e.key === "Enter" && all[0]) all[0].click();
+      return;
+    }
+    if (i < 0) return;
+    var across = getComputedStyle(grid).gridTemplateColumns.split(" ").length;
+    var step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: across, ArrowUp: -across }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    if (all[i + step]) all[i + step].focus(); else if (e.key === "ArrowUp") search.focus();
+  });
+
+  search.focus();
+  api.state().then(function (s) { take(s); sync(); }, function (e) { failed = String(e.message || e); draw(); });
+})();
+</script>
+</body>
+</html>

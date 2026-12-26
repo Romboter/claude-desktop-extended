@@ -512,9 +512,11 @@
   ];
   var NAV_ITEMS = [{ kind: "extensions", label: "Extensions", icon: ICON_EXT }];
 
+  // ---- updates: the catalog's version against what is installed ----
   var GH_PATH = "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z";
   var GL_PATH = "m23.6004 9.5927-.0337-.0862L20.3.9814a.851.851 0 0 0-.3362-.405.8748.8748 0 0 0-.9997.0539.8748.8748 0 0 0-.29.4399l-2.2055 6.748H7.5375l-2.2057-6.748a.8573.8573 0 0 0-.29-.4412.8748.8748 0 0 0-.9997-.0537.8585.8585 0 0 0-.3362.4049L.4332 9.5015l-.0325.0862a6.0657 6.0657 0 0 0 2.0119 7.0105l.0113.0087.03.0213 4.976 3.7264 2.462 1.8633 1.4995 1.1321a1.0085 1.0085 0 0 0 1.2197 0l1.4995-1.1321 2.4619-1.8633 5.006-3.7489.0125-.01a6.0682 6.0682 0 0 0 2.0094-7.003z";
-  // ---- updates: the catalog's version against what is installed ----
+  var INFO_PATH = "M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z";
+  var HISTORY_PATH = "M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6a7 7 0 1 1 2.06 4.94l-1.42 1.42A9 9 0 1 0 13 3zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z";
   var updates = {}, updatesAt = 0, retired = {}; // retired: reasons from the catalog, newer than an installed manifest
   function deprecation(x) { return x.deprecated || retired[x.name]; }
   function cmpVer(a, b) {
@@ -591,7 +593,6 @@
   var ICON_STAR = "M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z";
   var ICON_STAR_FILLED = "M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z";
   var ICON_CLOSE = "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z";
-  var ICON_CODE = "M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z";
   function icon(d, cls, viewBox) {
     var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", viewBox || "0 0 24 24"); svg.setAttribute("width", "18"); svg.setAttribute("height", "18");
@@ -604,7 +605,7 @@
   }
 
   function renderExtensions(panel) {
-    var data = null, asking = null, staged = null, removing = null, detail = null, tagFilter = "", confirmAll = false, query = "", filter = "all", busy = false, market = null, marketErr = null, typed = "", more = {}; // more: Browse rows showing their details; asking: the extension whose approval card is open
+    var adding = false, data = null, asking = null, staged = null, removing = null, dropData = false, resetArmed = false, detail = null, tagFilter = "", confirmAll = false, query = "", filter = "all", busy = false, market = null, marketErr = null, typed = "", ranks = {}, history = null, working = {}, failed = {}; // removing: the source being confirmed; working: installing now; failed: why the last install did not work; ranks: list order, held so a row does not move when switched; asking: the extension whose approval card is open
     function call(channel) {
       var args = ["settings-panel", channel].concat([].slice.call(arguments, 1));
       return window.cdx && window.cdx.invoke ? window.cdx.invoke.apply(window.cdx, args) : Promise.reject(new Error("no cdx bridge"));
@@ -624,21 +625,6 @@
     function refresh() { return call("list").then(function (d) { data = d; draw(); }, fail); }
     function change(promise) { promise.then(refresh, function (e) { toast(msg(e), true); refresh(); }); }
 
-    // The native dropdown list paints its own background; give it the page's colors or it comes out white on white.
-    function themed(sel) {
-      var bg = "", ink = getComputedStyle(sel).color;
-      for (var n = sel; n && n.nodeType === 1; n = n.parentElement) { // first opaque surface behind the select
-        var c = getComputedStyle(n).backgroundColor;
-        if (c && c !== "transparent" && !/(,|\/)\s*0(\.\d+)?\)$/.test(c)) { bg = c; break; }
-      }
-      var rgb = (ink.match(/[\d.]+/g) || []).map(Number), light = rgb[0] + rgb[1] + rgb[2] > 384; // light text means a dark page
-      if (!bg) bg = light ? "rgb(38,38,36)" : "rgb(255,255,255)";
-      sel.style.colorScheme = light ? "dark" : "light";
-      [].forEach.call(sel.options, function (o) { o.style.backgroundColor = bg; o.style.color = ink; });
-      return sel;
-    }
-    // Every dropdown on the page, an extension's own included: paint it as it takes focus, before the list opens.
-    panel.addEventListener("focusin", function (e) { if (e.target.tagName === "SELECT") themed(e.target); });
     function sw(on, disabled, label, onClick) {
       var b = el("button", "cdx-sw");
       b.setAttribute("role", "switch");
@@ -726,11 +712,38 @@
       return inp;
     }
     // ---- full-page layout: a list of extensions, and one page per extension ----
-    var tab = "inst";
     function run(sha) {
       if (!typed.trim() || busy) return;
       busy = true; draw();
       call("preview", typed.trim(), sha).then(function (m) { busy = false; staged = m; draw(); }, function (e) { busy = false; draw(); toast(msg(e), true); });
+    }
+    // Browse: one click downloads, installs and (when new) turns on. The catalog pins the hash; URL and zip installs still preview.
+    function get(x) {
+      var name = label(x), had = x.installed;
+      working[x.name] = true; delete failed[x.name]; draw();
+      call("preview", x.url, x.sha256).then(function (m) {
+        if (m.name !== x.name) { call("discard", m.id); throw new Error("the download is " + m.name + ", not " + x.name); }
+        if (had && m.newRisky && m.newRisky.length) { staged = m; return; } // gains abilities: the preview asks first
+        return call("install", m.id).then(function () {
+          x.installed = x.version;
+          if (!had) return call("setEnabled", x.name, true, true);
+        });
+      }).catch(function (e) { failed[x.name] = msg(e); }).then(function () {
+        delete working[x.name];
+        loadUpdates(true, function () { if (data) draw(); });
+        return refresh();
+      }).then(function () { refocus(x.name); });
+    }
+    function refocus(name) { var b = panel.querySelector('[data-get="' + name + '"]'); if (b) b.focus({ preventScroll: true }); }
+    function approveAll(list) {
+      var done = [], bad = [];
+      Promise.all(list.map(function (x) {
+        return call("setEnabled", x.name, true, true).then(function () { done.push(x.name); }, function (e) { bad.push(label(x) + ": " + msg(e)); });
+      })).then(function () {
+        var said = (done.length ? ["Approved " + done.length + "."] : []).concat(bad).join(" ");
+        toast(said, !!bad.length, done.length ? { label: "Undo", fn: function () { change(Promise.all(done.map(function (n) { return call("setEnabled", n, false); }))); } } : null);
+        refresh();
+      });
     }
     function toggle(ext) {
       var t = sw(ext.enabled, ext.core, label(ext), function (on) {
@@ -746,11 +759,22 @@
       t.addEventListener("click", function (e) { e.stopPropagation(); });
       return t;
     }
-    function sourceIcon(url) {
-      var host = ""; try { host = new URL(url).hostname; } catch (e) {}
-      if (host === "github.com") return [icon(GH_PATH, "", "0 0 16 16"), "GitHub"];
-      if (host === "gitlab.com" || /^gitlab\./.test(host)) return [icon(GL_PATH, "", "0 0 24 24"), "GitLab"];
-      return [icon(ICON_CODE), "source"];
+    function sourceLink(x) {
+      var url = x.repository || "", host = ""; try { host = new URL(url).hostname; } catch (e) {}
+      var logo = host === "github.com" ? [GH_PATH, "0 0 16 16", "GitHub"] : host === "gitlab.com" || /^gitlab\./.test(host) ? [GL_PATH, "0 0 24 24", "GitLab"] : null;
+      var b = el("button", logo ? "cdx-logo" : "cdx-link", logo ? "" : "View source");
+      if (logo) { b.appendChild(icon(logo[0], "", logo[1])); b.title = "View source on " + logo[2]; }
+      b.setAttribute("aria-label", "View source of " + label(x));
+      b.addEventListener("click", function (e) { e.stopPropagation(); call("openSource", x.name).catch(function (err) { toast(msg(err), true); }); });
+      return b;
+    }
+    function infoLink(x) {
+      var b = el("button", "cdx-logo");
+      b.appendChild(icon(INFO_PATH));
+      b.title = "More info";
+      b.setAttribute("aria-label", "More info about " + label(x));
+      b.addEventListener("click", function (e) { e.stopPropagation(); call("openInfo", x.name).catch(function (err) { toast(msg(err), true); }); });
+      return b;
     }
     function roundBtn(svg, tip, onClick) {
       var b = el("button", "cdx-round");
@@ -759,14 +783,26 @@
       b.addEventListener("click", function (e) { e.stopPropagation(); onClick(); });
       return b;
     }
+    function needApproval() { return data.extensions.filter(function (x) { return !x.core && (x.state === "blocked" || (x.needsApproval && x.enabled)); }); }
+    function restartBar() {
+      if (!data.restartPending) return;
+      var bar = el("div", "cdx-banner cdx-restart");
+      var n = data.extensions.filter(function (x) { return x.pending; }).length;
+      bar.appendChild(el("span", "", "Restart Claude to apply " + (n > 1 ? n + " changes." : "your changes.")));
+      var rb = el("button", "cdx-btn" + (needApproval().length ? "" : " cdx-primary"), "Restart now"); // one primary: approval first
+      rb.addEventListener("click", function () { call("relaunch"); });
+      bar.appendChild(rb);
+      panel.appendChild(bar);
+    }
     function banners() {
-      if (data.restartPending) {
-        var banner = el("div", "cdx-banner");
-        banner.appendChild(el("span", "", "Restart Claude to apply these changes."));
-        var rb = el("button", "cdx-btn cdx-primary", "Restart now");
-        rb.addEventListener("click", function () { call("relaunch"); });
-        banner.appendChild(rb);
-        panel.appendChild(banner);
+      var waiting = needApproval();
+      if (waiting.length) {
+        var ap = el("div", "cdx-banner cdx-approve");
+        ap.appendChild(el("span", "", (waiting.length === 1 ? "1 extension needs approval. It runs" : waiting.length + " extensions need approval. They run") + " code inside Claude: " + waiting.map(label).join(", ") + "."));
+        var ab = el("button", "cdx-btn cdx-primary", "Approve all");
+        ab.addEventListener("click", function () { ab.disabled = true; approveAll(waiting); });
+        ap.appendChild(ab);
+        panel.appendChild(ap);
       }
       if (data.guard) {
         var gd = el("div", "cdx-banner cdx-guard");
@@ -786,53 +822,18 @@
       if (staged.installed && staged.newKinds && staged.newKinds.length) txt.appendChild(el("div", "cdx-desc cdx-newkinds", "New in this version: " + words(staged.newKinds) + (staged.newRisky.length ? ". This version can run code that " + staged.installed + " could not." : ".")));
       txt.appendChild(el("div", "cdx-desc", "Contains: " + (words(staged.kinds) || "nothing runnable") + (staged.risky ? ". It can run code inside Claude: installing approves it, so turning it on needs no second prompt." : ".")));
       txt.appendChild(el("div", "cdx-desc", "From " + staged.source + " (sha256 " + staged.sha256.slice(0, 12) + ")"));
+      var listed = Array.isArray(market) && market.filter(function (x) { return x.name === staged.name; })[0];
+      if (listed && listed.repository) txt.appendChild(sourceLink(listed));
       pv.appendChild(txt);
       var yes2 = el("button", "cdx-btn cdx-primary", "Install"), no2 = el("button", "cdx-btn", "Cancel");
       yes2.addEventListener("click", function () {
-        var id = staged.id; staged = null; typed = "";
-        call("install", id).then(function () { toast("Installed. Turn it on in the list."); tab = "inst"; loadUpdates(true, function () { if (data) draw(); }); return refresh(); }, function (e) { toast(msg(e), true); refresh(); });
+        var id = staged.id, had = staged.installed; staged = null; typed = "";
+        call("install", id).then(function () { toast(had ? "Updated." : "Installed. Turn it on in the list."); if (!had) adding = false; loadUpdates(true, function () { if (data) draw(); }); return refresh(); }, function (e) { toast(msg(e), true); refresh(); });
       });
       no2.addEventListener("click", function () { var id = staged.id; staged = null; call("discard", id); draw(); });
       pv.appendChild(yes2); pv.appendChild(no2);
       setTimeout(function () { pv.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, 0);
       return pv;
-    }
-    function shown(ext) {
-      var t = (label(ext) + " " + ext.name + " " + (ext.description || "") + " " + ext.tags.join(" ")).toLowerCase();
-      if (query && t.indexOf(query.toLowerCase()) < 0) return false;
-      if (tagFilter && ext.tags.indexOf(tagFilter) < 0) return false;
-      if (filter === "on") return ext.enabled;
-      if (filter === "off") return !ext.enabled;
-      if (filter === "fav") return ext.favorite;
-      if (filter === "user") return ext.origin === "user";
-      if (filter === "bad") return ["failed", "blocked", "incompatible"].indexOf(ext.state) >= 0 || !!ext.health;
-      return true;
-    }
-    function rowFor(ext) {
-      var r = el("div", "cdx-lrow" + (ext.enabled ? "" : " cdx-off"));
-      r.tabIndex = 0;
-      r.setAttribute("role", "button");
-      var open = function () { detail = ext.name; draw(); };
-      r.addEventListener("click", open);
-      r.addEventListener("keydown", function (e) { if (e.target === r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(); } });
-      var mid = el("div", "cdx-lmid");
-      var top = el("div", "cdx-ltop");
-      top.appendChild(el("span", "cdx-name", label(ext)));
-      if (ext.favorite) top.appendChild(icon(ICON_STAR_FILLED, "cdx-favmark"));
-      if (ext.state === "incompatible") top.appendChild(el("span", "cdx-tag cdx-st-incompatible", "not compatible"));
-      else if (ext.state === "failed" || ext.health === "broken") top.appendChild(el("span", "cdx-tag cdx-st-failed", "not working"));
-      else if (ext.health === "degraded") top.appendChild(el("span", "cdx-tag cdx-warn", "partly working"));
-      if (ext.state === "blocked" || (ext.needsApproval && ext.enabled)) top.appendChild(el("span", "cdx-tag cdx-warn", "needs approval"));
-      if (ext.pending) top.appendChild(el("span", "cdx-tag cdx-warn", "restart to apply"));
-      if (updates[ext.name]) top.appendChild(el("span", "cdx-tag cdx-upd", updates[ext.name].version + " available"));
-      if (deprecation(ext)) top.appendChild(el("span", "cdx-tag cdx-warn", "deprecated"));
-      mid.appendChild(top);
-      r.setAttribute("aria-label", [].map.call(top.querySelectorAll("span"), function (n) { return n.textContent; }).join(", ") + ": open settings");
-      mid.appendChild(el("div", "cdx-ldesc", ext.description || "No description."));
-      r.appendChild(mid);
-      r.appendChild(toggle(ext));
-      var ch = el("span", "cdx-chev"); ch.appendChild(icon(ICON_CHEVRON, "", "0 0 20 20")); r.appendChild(ch);
-      return r;
     }
     function dropZone(on) {
       if (!on) { panel.ondragover = panel.ondragleave = panel.ondrop = null; return; }
@@ -849,121 +850,156 @@
           .then(function (m) { busy = false; staged = m; draw(); }, function (err) { busy = false; draw(); toast(msg(err), true); });
       };
     }
+    // ---- the list: what is installed and what the catalog offers, together ----
+    function attention(e) { return ["failed", "blocked", "incompatible"].indexOf(e.state) >= 0 || !!e.health || (e.needsApproval && e.enabled) || !!updates[e.name]; }
+    function items() { // one entry per extension: ext when installed, cat when the catalog lists it
+      var listed = Array.isArray(market) ? market : [], cat = {}, out = [], seen = {};
+      listed.forEach(function (x) { cat[x.name] = x; });
+      data.extensions.forEach(function (e) { seen[e.name] = 1; if (cat[e.name]) cat[e.name].installed = e.version; if (!e.core) out.push({ name: e.name, ext: e, cat: cat[e.name], info: e }); });
+      listed.forEach(function (x) { if (!seen[x.name] && !x.bundled && !x.deprecated) { x.installed = null; out.push({ name: x.name, cat: x, info: x }); } });
+      return out;
+    }
+    function shown(it) {
+      var x = it.info, e = it.ext, t = (label(x) + " " + x.name + " " + (x.description || "") + " " + (x.tags || []).join(" ")).toLowerCase();
+      if (query && t.indexOf(query.toLowerCase()) < 0) return false;
+      if (tagFilter && (x.tags || []).indexOf(tagFilter) < 0) return false;
+      if (filter === "on") return !!e && e.enabled;
+      if (filter === "off") return !e || !e.enabled;
+      if (filter === "fav") return !!(e ? e.favorite : x.favorite);
+      return true;
+    }
+    function rowFor(it) {
+      var x = it.info, e = it.ext, name = it.name, up = e && updates[name];
+      var r = el("div", "cdx-lrow" + (e && e.enabled ? "" : " cdx-off"));
+      r.tabIndex = 0;
+      r.setAttribute("role", "button");
+      var open = function () { detail = name; draw(); };
+      r.addEventListener("click", open);
+      r.addEventListener("keydown", function (ev) { if (ev.target === r && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); open(); } });
+      var mid = el("div", "cdx-lmid"), top = el("div", "cdx-ltop");
+      top.appendChild(el("span", "cdx-name", label(x)));
+      var fav = !!(e ? e.favorite : x.favorite);
+      var star = el("button", "cdx-star" + (fav ? " cdx-fav-on" : ""));
+      star.appendChild(icon(fav ? ICON_STAR_FILLED : ICON_STAR));
+      star.setAttribute("aria-pressed", String(fav));
+      star.setAttribute("aria-label", "Favorite " + label(x));
+      star.title = fav ? "Remove from favorites" : "Add to favorites";
+      star.setAttribute("data-fav", name);
+      star.addEventListener("click", function (ev) { ev.stopPropagation(); favorite(name, !fav); });
+      if (!x.core) top.appendChild(star);
+      if (e) {
+        if (e.state === "incompatible") top.appendChild(el("span", "cdx-tag cdx-st-incompatible", "not compatible"));
+        else if (e.state === "failed" || e.health === "broken") top.appendChild(el("span", "cdx-tag cdx-st-failed", "not working"));
+        else if (e.health === "degraded") top.appendChild(el("span", "cdx-tag cdx-warn", "partly working"));
+        if (e.state === "blocked" || (e.needsApproval && e.enabled)) top.appendChild(el("span", "cdx-tag cdx-warn", "needs approval"));
+        if (e.pending) top.appendChild(el("span", "cdx-tag cdx-warn", "restart to apply"));
+        if (up) top.appendChild(el("span", "cdx-tag cdx-upd", up.version + " available"));
+        if (deprecation(e)) top.appendChild(el("span", "cdx-tag cdx-warn", "deprecated"));
+      }
+      r.setAttribute("aria-label", [].map.call(top.querySelectorAll("span"), function (n) { return n.textContent; }).join(", ") + ": open details");
+      mid.appendChild(top);
+      mid.appendChild(el("div", "cdx-ldesc", x.description || "No description."));
+      if (failed[name]) { var why = el("div", "cdx-ldesc cdx-failed", failed[name]); why.setAttribute("role", "alert"); mid.appendChild(why); }
+      r.appendChild(mid);
+      if (up) {
+        var ub = el("button", "cdx-btn", working[name] ? "Updating..." : "Update");
+        ub.setAttribute("aria-label", "Update " + label(x));
+        ub.disabled = !!working[name] || !!staged;
+        ub.addEventListener("click", function (ev) { ev.stopPropagation(); get(up); });
+        r.appendChild(ub);
+      }
+      if (!e && working[name]) r.appendChild(el("span", "cdx-sub", "Downloading..."));
+      var src = el("span", "cdx-src"), repo = (e && e.repository) || (it.cat && it.cat.repository);
+      if ((e && e.info) || (it.cat && it.cat.info)) src.appendChild(infoLink(x));
+      if (repo) src.appendChild(sourceLink({ name: name, title: x.title, repository: repo }));
+      r.appendChild(src);
+      // a catalog extension that is not downloaded yet is just off: switching it on fetches it
+      var t = e ? toggle(e) : sw(false, !!working[name] || !!staged, label(x), function () { get(it.cat); });
+      if (x.core) t.title = "Required, always on";
+      t.classList.add("cdx-tog");
+      t.setAttribute("data-get", name);
+      t.addEventListener("click", function (ev) { ev.stopPropagation(); });
+      r.appendChild(t);
+      return r;
+    }
+    function favorite(name, on) {
+      call("setFavorite", name, on).then(function () {
+        if (Array.isArray(market)) market.forEach(function (x) { if (x.name === name) x.favorite = on; });
+        return refresh();
+      }, function (e) { toast(msg(e), true); }).then(function () { var b = panel.querySelector('[data-fav="' + name + '"]'); if (b) b.focus({ preventScroll: true }); });
+    }
+    function pick(value, name, options, set) {
+      var s = el("select", "cdx-in");
+      options.forEach(function (o) { var op = el("option", "", o[1]); op.value = o[0]; op.selected = value === o[0]; s.appendChild(op); });
+      s.setAttribute("aria-label", name);
+      s.addEventListener("change", function () { set(s.value); });
+      return themed(s);
+    }
     function listView() {
       dropZone(true);
+      if (market === null) loadMarket();
       var head = el("div", "cdx-lhead");
       var ttl = el("div");
       ttl.appendChild(el("h1", "", "Extensions"));
-      ttl.appendChild(el("div", "cdx-sub", "Add features to Claude. Each one can be turned off."));
+      ttl.appendChild(el("div", "cdx-sub", "Extensions can run code inside Claude. Turn on only ones you trust."));
       head.appendChild(ttl);
-      var acts = el("div", "cdx-lacts");
-      var zb = el("button", "cdx-btn", "Install from zip");
-      zb.disabled = busy || !!staged;
-      zb.addEventListener("click", function () { call("pickZip").then(function (f) { if (f) { typed = f; run(); } }, function (e) { toast(msg(e), true); }); });
-      var ob = el("button", "cdx-btn", "Open folder");
-      ob.addEventListener("click", function () { call("openFolder"); });
-      acts.appendChild(zb); acts.appendChild(ob);
-      head.appendChild(acts);
+      var add = el("button", "cdx-btn", "Add extensions");
+      add.addEventListener("click", function () { adding = true; draw(); });
+      head.appendChild(add);
       panel.appendChild(head);
       banners();
       if (staged) panel.appendChild(stagedBanner());
 
-      var user = data.extensions.filter(function (x) { return !x.core; });
-      var tabs = el("div", "cdx-tabs");
-      [["inst", "Installed (" + user.length + ")"], ["browse", "Browse"]].forEach(function (t) {
-        var b = el("button", "cdx-tabb" + (tab === t[0] ? " cdx-on" : ""), t[1]);
-        b.setAttribute("aria-pressed", String(tab === t[0]));
-        b.addEventListener("click", function () { tab = t[0]; draw(); });
-        tabs.appendChild(b);
-      });
-      panel.appendChild(tabs);
+      var all = items(), tags = [];
+      all.forEach(function (it) { (it.info.tags || []).forEach(function (t) { if (tags.indexOf(t) < 0) tags.push(t); }); });
+      var bar = el("div", "cdx-bar");
+      var q = el("input", "cdx-in cdx-search");
+      q.placeholder = "Search extensions"; q.value = query; q.setAttribute("aria-label", q.placeholder);
+      var rowsBox = el("div", "cdx-lrows");
+      var fill = function () {
+        clear(rowsBox);
+        var list = all.filter(shown);
+        list.sort(function (a, b) {
+          var rank = function (it) {
+            if (it.name in ranks) return ranks[it.name];
+            var n = it.ext && attention(it.ext) ? 3 : (it.ext || it.info).favorite ? 2 : it.ext && it.ext.enabled ? 1 : 0;
+            if (Array.isArray(market) && updatesAt) ranks[it.name] = n; // hold it once everything that ranks it is known
+            return n;
+          };
+          return rank(b) - rank(a) || label(a.info).localeCompare(label(b.info));
+        });
+        if (!list.length) rowsBox.appendChild(empty("No extensions match"));
+        list.forEach(function (it) { rowsBox.appendChild(rowFor(it)); });
+      };
+      q.addEventListener("input", function () { query = q.value; ranks = {}; fill(); });
+      bar.appendChild(q);
+      bar.appendChild(pick(filter, "Show", [["all", "All"], ["on", "Enabled"], ["off", "Disabled"], ["fav", "Favorites"]], function (v) { filter = v; ranks = {}; fill(); }));
+      bar.appendChild(pick(tagFilter, "Tag", [["", "Any tag"]].concat(tags.sort().map(function (t) { return [t, t]; })), function (v) { tagFilter = v; ranks = {}; fill(); }));
+      panel.appendChild(bar);
+      if (market === "loading") panel.appendChild(el("div", "cdx-desc", "Loading the catalog..."));
+      if (marketErr) {
+        var oops = el("div", "cdx-banner");
+        oops.appendChild(el("span", "", "Could not load the catalog: " + marketErr));
+        var again = el("button", "cdx-btn", "Try again");
+        again.addEventListener("click", function () { loadMarket(); draw(); });
+        oops.appendChild(again);
+        panel.appendChild(oops);
+      }
+      panel.appendChild(rowsBox);
+      fill();
 
-      if (tab === "browse") {
-        if (market === null) loadMarket();
-        var ins = el("div", "cdx-install");
-        var inp = el("input", "cdx-in cdx-url");
-        inp.placeholder = "GitHub repo URL, https .zip URL or full path of a .zip";
-        inp.setAttribute("aria-label", "Extension to install");
-        inp.value = typed;
-        inp.addEventListener("input", function () { typed = inp.value; });
-        var go = el("button", "cdx-btn", busy ? "Working..." : "Preview");
-        go.disabled = busy || !!staged;
-        go.addEventListener("click", function () { run(); });
-        inp.addEventListener("keydown", function (e) { if (e.key === "Enter") run(); });
-        ins.appendChild(inp); ins.appendChild(go);
-        panel.appendChild(ins);
-        var cat = el("div", "cdx-lrows");
-        var offered = Array.isArray(market) ? market.filter(function (x) { return !x.deprecated || x.installed; }) : [];
-        if (market === "loading") cat.appendChild(empty("Loading the catalog..."));
-        else if (marketErr) cat.appendChild(empty("Could not load the catalog", marketErr, "Try again", function () { loadMarket(); draw(); }));
-        else if (!offered.length) cat.appendChild(empty("The catalog is empty", "You can still install from a URL or a zip."));
-        else offered.forEach(function (x) {
-          var r = el("div", "cdx-lrow cdx-static");
-          var t = el("div", "cdx-lmid");
-          var top = el("div", "cdx-ltop");
-          top.appendChild(el("span", "cdx-name", label(x)));
-          top.appendChild(el("span", "cdx-ver", (x.version || "") + (x.author ? " by " + x.author : "")));
-          if (x.deprecated) top.appendChild(el("span", "cdx-tag cdx-warn", "deprecated"));
-          t.appendChild(top);
-          if (x.description) t.appendChild(el("div", "cdx-ldesc", x.description));
-          var same = x.installed && x.installed === x.version;
-          if (x.changelog && x.installed && !same && !x.bundled) t.appendChild(el("div", "cdx-ldesc", "New in " + x.version + ": " + x.changelog));
-          if (x.details) {
-            var full = el("div", "cdx-ldesc cdx-long", x.details);
-            full.hidden = !more[x.name];
-            var mb = el("button", "cdx-link", more[x.name] ? "Show less" : "Show more");
-            mb.setAttribute("aria-expanded", String(!!more[x.name]));
-            mb.setAttribute("aria-label", (more[x.name] ? "Show less about " : "Show more about ") + label(x));
-            mb.addEventListener("click", function () { // in place, so focus and scroll stay put
-              var open = (more[x.name] = full.hidden);
-              full.hidden = !open;
-              mb.textContent = open ? "Show less" : "Show more";
-              mb.setAttribute("aria-expanded", String(open));
-              mb.setAttribute("aria-label", (open ? "Show less about " : "Show more about ") + label(x));
-            });
-            t.appendChild(full);
-            t.appendChild(mb);
-          }
-          r.appendChild(t);
-          var bt = el("button", "cdx-btn", x.bundled ? "Built in" : same ? "Installed" : x.installed ? "Update" : "Install");
-          bt.disabled = busy || !!staged || x.bundled || same;
-          bt.addEventListener("click", function () { typed = x.url; run(x.sha256); });
-          r.appendChild(bt);
-          cat.appendChild(r);
+      var core = data.extensions.filter(function (x) { return x.core; });
+      if (core.length) {
+        panel.appendChild(el("h2", "cdx-h2", "Required"));
+        var req = el("div", "cdx-lrows");
+        core.forEach(function (x) {
+          var r = rowFor({ name: x.name, ext: x, info: x });
+          r.classList.add("cdx-req");
+          req.appendChild(r);
         });
-        panel.appendChild(cat);
-      } else if (!user.length) {
-        var none = el("div", "cdx-lrows");
-        none.appendChild(empty("No extensions yet", "Add one from the catalog, a URL or a zip.", "Browse extensions", function () { tab = "browse"; draw(); }));
-        panel.appendChild(none);
-      } else {
-        var bar = el("div", "cdx-bar");
-        var q = el("input", "cdx-in cdx-search");
-        q.placeholder = "Search installed extensions"; q.value = query; q.setAttribute("aria-label", q.placeholder);
-        var fsel = el("select", "cdx-in");
-        [["all", "All"], ["on", "On"], ["off", "Off"], ["fav", "Favorites"], ["user", "User installed"], ["bad", "Needs attention"]].forEach(function (o) {
-          var op = el("option", "", o[1]); op.value = o[0]; op.selected = filter === o[0]; fsel.appendChild(op);
-        });
-        fsel.setAttribute("aria-label", "Show");
-        themed(fsel);
-        bar.appendChild(q); bar.appendChild(fsel);
-        panel.appendChild(bar);
-        var rowsBox = el("div", "cdx-lrows");
-        panel.appendChild(rowsBox);
-        var fill = function () {
-          clear(rowsBox);
-          var list = user.filter(shown);
-          list.sort(function (a, b) { return (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0) || label(a).localeCompare(label(b)); });
-          if (!list.length) rowsBox.appendChild(empty("No extensions match"));
-          list.forEach(function (ext) { rowsBox.appendChild(rowFor(ext)); });
-        };
-        q.addEventListener("input", function () { query = q.value; fill(); });
-        fsel.addEventListener("change", function () { filter = fsel.value; fill(); });
-        fill();
+        panel.appendChild(req);
       }
 
-      // ---- footer ----
-      var builtIn = data.extensions.filter(function (x) { return x.core; });
       var tools = el("div", "cdx-meta cdx-tools");
       var lg = el("button", "cdx-link", "Open log");
       lg.addEventListener("click", function () { call("openLog"); });
@@ -971,22 +1007,101 @@
       dg.addEventListener("click", function () {
         call("diagnostics").then(function (t) { return navigator.clipboard.writeText(t); }).then(function () { toast("Diagnostics copied"); }, function () { toast("Could not copy", true); });
       });
-      var anyOn = user.some(function (x) { return x.enabled; });
-      var all = el("button", "cdx-link", confirmAll ? "Really turn all off?" : "Turn all off");
-      all.disabled = !anyOn;
-      all.addEventListener("click", function () {
+      var off = el("button", "cdx-link", confirmAll ? "Really turn all off?" : "Turn all off");
+      off.disabled = !data.extensions.some(function (x) { return !x.core && x.enabled; });
+      off.addEventListener("click", function () {
         if (!confirmAll) { confirmAll = true; draw(); setTimeout(function () { if (confirmAll) { confirmAll = false; draw(); } }, 4000); return; }
         confirmAll = false; change(call("disableAll"));
       });
-      tools.appendChild(lg); tools.appendChild(dg); tools.appendChild(all);
+      tools.appendChild(lg); tools.appendChild(dg); tools.appendChild(off);
       panel.appendChild(tools);
+    }
+
+    // Anything installed that the official catalog does not list is its own source and can be removed.
+    function sourceList() {
+      panel.appendChild(el("h2", "cdx-h2", "Your sources"));
+      if (market === null) loadMarket();
+      var rows = el("div", "cdx-lrows");
+      var row = function (name, sub) {
+        var r = el("div", "cdx-lrow cdx-static"), mid = el("div", "cdx-lmid");
+        mid.appendChild(el("div", "cdx-name", name));
+        mid.appendChild(el("div", "cdx-ldesc", sub));
+        r.appendChild(mid);
+        rows.appendChild(r);
+        return r;
+      };
+      row("Official catalog", "Built in");
+      panel.appendChild(rows);
+      // without the catalog there is no telling which extensions are its own
+      if (!Array.isArray(market) || marketErr) { panel.appendChild(el("div", "cdx-desc", marketErr ? "The catalog could not be loaded, so added sources are not listed." : "Loading...")); return; }
+      var official = market.map(function (x) { return x.name; });
+      data.extensions.filter(function (x) { return x.origin === "user" && official.indexOf(x.name) < 0; }).forEach(function (x) {
+        var r = row(label(x), "Added by you");
+        var b = el("button", "cdx-btn", "Remove");
+        b.setAttribute("data-rm", x.name);
+        b.setAttribute("aria-label", "Remove " + label(x));
+        b.addEventListener("click", function () { removing = x.name; dropData = false; draw(); var c = panel.querySelector(".cdx-confirm button"); if (c) c.focus(); });
+        r.appendChild(b);
+        if (removing === x.name) rows.appendChild(confirmRemove(x));
+      });
+    }
+    function confirmRemove(x) {
+      var box = el("div", "cdx-banner cdx-inask cdx-confirm"), txt = el("div", "cdx-pvtxt");
+      txt.appendChild(el("div", "cdx-name", "Remove " + label(x) + "?"));
+      if (x.hasData) {
+        var lab = el("label", "cdx-check"), cb = el("input");
+        cb.type = "checkbox"; cb.checked = dropData;
+        cb.addEventListener("change", function () { dropData = cb.checked; });
+        lab.appendChild(cb); lab.appendChild(el("span", "", "Also delete its settings and saved data"));
+        txt.appendChild(lab);
+      }
+      box.appendChild(txt);
+      var no = el("button", "cdx-btn", "Cancel"), yes = el("button", "cdx-btn cdx-danger", "Remove");
+      no.addEventListener("click", function () { removing = null; draw(); });
+      yes.addEventListener("click", function () { removing = null; change(call("uninstall", x.name, dropData)); });
+      box.appendChild(no); box.appendChild(yes);
+      return box;
+    }
+
+    // ---- adding what the catalog does not list: a repo, a zip, a hand-copied folder ----
+    function addView() {
+      dropZone(true);
+      var crumb = el("button", "cdx-crumb");
+      crumb.appendChild(el("span", "", "Extensions"));
+      crumb.appendChild(el("span", "cdx-crumbsep", "/"));
+      crumb.appendChild(el("span", "cdx-crumbcur", "Add extensions"));
+      crumb.addEventListener("click", function () { adding = false; draw(); });
+      panel.appendChild(crumb);
+      panel.appendChild(el("h1", "", "Add extensions"));
+      panel.appendChild(el("div", "cdx-sub", "Paste a link, choose a zip or drop one here. You see what it contains before it is installed."));
+      if (staged) panel.appendChild(stagedBanner());
+      var ins = el("div", "cdx-install");
+      var inp = el("input", "cdx-in cdx-url");
+      inp.placeholder = "GitHub repo URL, https .zip URL or full path of a .zip";
+      inp.setAttribute("aria-label", "Extension to install");
+      inp.value = typed;
+      inp.addEventListener("input", function () { typed = inp.value; });
+      var go = el("button", "cdx-btn", busy ? "Working..." : "Preview");
+      go.disabled = busy || !!staged;
+      go.addEventListener("click", function () { run(); });
+      inp.addEventListener("keydown", function (e) { if (e.key === "Enter") run(); });
+      ins.appendChild(inp); ins.appendChild(go);
+      panel.appendChild(ins);
+      var acts = el("div", "cdx-lacts");
+      var zb = el("button", "cdx-btn", "Choose zip file");
+      zb.disabled = busy || !!staged;
+      zb.addEventListener("click", function () { call("pickZip").then(function (f) { if (f) { typed = f; run(); } }, function (e) { toast(msg(e), true); }); });
+      var ob = el("button", "cdx-btn", "Open folder");
+      ob.addEventListener("click", function () { call("openFolder"); });
+      acts.appendChild(zb); acts.appendChild(ob);
+      panel.appendChild(acts);
+      sourceList();
       var tf = el("div", "cdx-meta cdx-tools");
       tf.appendChild(sw(!!data.trustFolder, false, "Trust my extensions folder", function (on) {
         call("setTrustFolder", on).then(function (r) { toast(on ? "Hand-copied extensions are trusted." + (r && r.restart ? " Restart to load blocked ones." : "") : "Approval is required again."); return refresh(); }, function (e) { toast(msg(e), true); refresh(); });
       }));
       tf.appendChild(el("span", "", "Trust my extensions folder: run hand-copied extensions without asking for approval (for development)."));
       panel.appendChild(tf);
-      if (builtIn.length) panel.appendChild(el("div", "cdx-desc cdx-builtin", "Built in: " + builtIn.map(function (x) { return x.name + " " + (x.version || ""); }).join(", ") + ". These stay on."));
     }
 
     // One page per extension: what it is, its state, its settings (and its own settings UI, when it has one).
@@ -1004,24 +1119,26 @@
       var ttl = el("div");
       var hh = el("h1", "", label(ext));
       ttl.appendChild(hh);
-      var meta = [];
-      if (ext.version) meta.push("v" + ext.version);
-      if (ext.origin === "user") meta.push("user installed");
-      ext.tags.forEach(function (t) { meta.push(t); });
-      ttl.appendChild(el("div", "cdx-sub", meta.join("  \u00b7  ")));
+      if (!ext.core) hh.appendChild(roundBtn(icon(ext.favorite ? ICON_STAR_FILLED : ICON_STAR, ext.favorite ? "cdx-fav-on" : ""), "Favorite - pins it to the top of the list", function () { favorite(ext.name, !ext.favorite); }));
       head.appendChild(ttl);
       var hacts = el("div", "cdx-macts");
-      hacts.appendChild(roundBtn(icon(ext.favorite ? ICON_STAR_FILLED : ICON_STAR, ext.favorite ? "cdx-fav-on" : ""), "Favorite - pins it to the top of the list", function () { change(call("setFavorite", ext.name, !ext.favorite)); }));
-      if (ext.repository) {
-        var si = sourceIcon(ext.repository);
-        hacts.appendChild(roundBtn(si[0], "View source code" + (si[1] === "source" ? "" : " on " + si[1]), function () { call("openSource", ext.name).catch(function (e) { toast(msg(e), true); }); }));
-      }
-      hacts.appendChild(toggle(ext));
+      var log = el("button", "cdx-logo");
+      log.appendChild(icon(HISTORY_PATH));
+      log.title = "Changelog";
+      log.setAttribute("aria-label", "Changelog of " + label(ext));
+      log.addEventListener("click", function () { openLog(ext); });
+      if (ext.hasChangelog || (ext.absent && ext.absent.changelog)) hacts.appendChild(log);
+      if (ext.info) hacts.appendChild(infoLink(ext));
+      if (ext.repository) hacts.appendChild(sourceLink(ext)); // beside the switch, as in the list
+      hacts.appendChild(ext.absent ? sw(false, !!working[ext.name] || !!staged, label(ext), function () { get(ext.absent); }) : toggle(ext));
       head.appendChild(hacts);
       panel.appendChild(head);
       panel.appendChild(el("div", "cdx-pdesc cdx-long", ext.details || ext.description || "No description."));
-      if (ext.authors && ext.authors.length) panel.appendChild(el("div", "cdx-sub", "By " + ext.authors.join(", ")));
+      var about = el("div", "cdx-sub", [ext.version ? "Version " + ext.version : "", ext.authors.length ? "by " + ext.authors.join(", ") : ""].join(" ").trim() + " ");
+      panel.appendChild(about);
 
+      if (failed[ext.name]) panel.appendChild(el("div", "cdx-ldesc cdx-failed", failed[ext.name]));
+      if (staged) panel.appendChild(stagedBanner());
       if (deprecation(ext)) {
         var old = el("div", "cdx-banner"), why = el("div", "cdx-pvtxt");
         why.appendChild(el("div", "cdx-st-title", "Deprecated"));
@@ -1062,7 +1179,7 @@
         ur.appendChild(ut);
         var ub = el("button", "cdx-btn cdx-primary", "Update");
         ub.disabled = busy || !!staged;
-        ub.addEventListener("click", function () { detail = null; tab = "browse"; typed = u.url; run(u.sha256); });
+        ub.addEventListener("click", function () { detail = null; get(u); });
         ur.appendChild(ub);
         panel.appendChild(ur);
       }
@@ -1078,7 +1195,7 @@
       }
 
       panel.appendChild(el("h2", "cdx-h2", "Settings"));
-      if (!ext.settings.length && !(typeof custom === "function" && ext.enabled)) panel.appendChild(el("div", "cdx-desc cdx-nosets", "There are no settings for this extension."));
+      if (!ext.settings.length && !(typeof custom === "function" && ext.enabled)) panel.appendChild(el("div", "cdx-desc cdx-nosets", ext.absent ? "Turn it on to see its settings." : "There are no settings for this extension."));
       else if (!ext.enabled && ext.settings.length) panel.appendChild(el("div", "cdx-desc cdx-nosets", "Changes apply when you turn it on."));
       function named(spec) {
         var c = control(ext, spec), field = c.matches("input,select,textarea") ? c : c.querySelector("input");
@@ -1106,35 +1223,72 @@
       });
       var manage = el("div", "cdx-meta cdx-manage");
       if (ext.settings.length && ext.hasSaved) {
-        var rs = el("button", "cdx-link", "Reset to defaults");
-        rs.addEventListener("click", function () { change(call("resetOptions", ext.name)); });
+        var rs = el("button", "cdx-link" + (resetArmed ? " cdx-danger" : ""), resetArmed ? "Delete your settings? Click again" : "Reset to defaults");
+        rs.addEventListener("click", function () {
+          if (resetArmed) { resetArmed = false; return change(call("resetOptions", ext.name)); }
+          resetArmed = true; draw();
+          setTimeout(function () { if (resetArmed) { resetArmed = false; draw(); } }, 4000);
+        });
         manage.appendChild(rs);
       }
       if (ext.origin === "user") {
         var rv = el("button", "cdx-link", "Show in folder");
         rv.addEventListener("click", function () { call("reveal", ext.name); });
         manage.appendChild(rv);
-        var un = el("button", "cdx-link cdx-danger", "Uninstall");
-        un.addEventListener("click", function () { removing = ext.name; draw(); });
-        manage.appendChild(un);
       }
       if (manage.childNodes.length) panel.appendChild(manage);
-      if (removing === ext.name) {
-        var rm = el("div", "cdx-banner cdx-inask");
-        rm.appendChild(el("span", "", "Remove " + ext.name + " and its saved settings? This deletes its folder."));
-        var rmy = el("button", "cdx-btn cdx-danger", "Remove"), rmn = el("button", "cdx-btn", "Cancel");
-        rmy.addEventListener("click", function () { removing = null; detail = null; change(call("uninstall", ext.name)); });
-        rmn.addEventListener("click", function () { removing = null; draw(); });
-        rm.appendChild(rmy); rm.appendChild(rmn);
-        panel.appendChild(rm);
-      }
+    }
+
+    function notDownloaded(name) { // the catalog entry, shaped like an installed extension that is off
+      var x = Array.isArray(market) && market.filter(function (m) { return m.name === name; })[0];
+      return x && { name: x.name, title: x.title, version: x.version, description: x.description, details: x.details, deprecated: x.deprecated, repository: x.repository, info: x.info,
+        tags: x.tags || [], authors: x.author ? [].concat(x.author) : [], settings: [], values: {}, kinds: [], enabled: false, state: "disabled", favorite: x.favorite, absent: x };
+    }
+
+    // ---- changelog: its own page under the extension's ----
+    function openLog(ext) {
+      var name = ext.name, listed = ext.absent || (Array.isArray(market) && market.filter(function (x) { return x.name === name; })[0]);
+      var fallback = listed && listed.changelog ? "## " + listed.version + "\n" + listed.changelog : ""; // not downloaded: the catalog has the latest notes only
+      history = { name: name, text: null };
+      draw();
+      var done = function (text) { if (history && history.name === name) { history.text = text || fallback; draw(); } };
+      call("changelog", name).then(done, function () { done(""); });
+    }
+    function changelogView(ext) {
+      dropZone(false);
+      var crumb = el("div", "cdx-crumbs");
+      var step = function (text, fn) {
+        var b = el("button", "cdx-crumb", text);
+        b.addEventListener("click", fn);
+        crumb.appendChild(b);
+        crumb.appendChild(el("span", "cdx-crumbsep", "/"));
+      };
+      step("Extensions", function () { history = null; detail = null; draw(); });
+      step(label(ext), function () { history = null; draw(); });
+      crumb.appendChild(el("span", "cdx-crumbcur", "Changelog"));
+      panel.appendChild(crumb);
+      panel.appendChild(el("h1", "", "Changelog"));
+      if (history.text === null) return panel.appendChild(el("div", "cdx-desc", "Loading..."));
+      if (!history.text.trim()) return panel.appendChild(el("div", "cdx-desc", "This extension has no changelog."));
+      var body = el("div", "cdx-log"), list = null, last = null;
+      history.text.split(/\r?\n/).forEach(function (line) { // headings, bullets and paragraphs; everything as text
+        var h = line.match(/^##+\s+(.*)/), li = line.match(/^\s*[-*]\s+(.*)/);
+        if (/^#\s/.test(line)) return;
+        if (h) { body.appendChild(el("h2", "cdx-h2", h[1])); list = last = null; }
+        else if (li) { if (!list) { list = el("ul"); body.appendChild(list); } last = el("li", "", li[1]); list.appendChild(last); }
+        else if (!line.trim()) list = last = null;
+        else if (last) last.textContent += " " + line.trim();
+        else { last = el("p", "", line.trim()); body.appendChild(last); }
+      });
+      panel.appendChild(body);
     }
 
     function draw() {
       clear(panel);
-      var cur = detail && data.extensions.filter(function (x) { return x.name === detail; })[0];
+      var cur = detail && (data.extensions.filter(function (x) { return x.name === detail; })[0] || notDownloaded(detail));
       if (detail && !cur) detail = null;
-      if (cur) page(cur); else listView();
+      if (cur && history && history.name === cur.name) changelogView(cur); else if (cur) page(cur); else if (adding) addView(); else listView();
+      restartBar();
     }
     window.addEventListener("cdx-settings-pages", function () { if (panel.isConnected && data && detail) draw(); });
     clear(panel);
@@ -1240,14 +1394,16 @@
     return { cell: cell, control: control };
   }
 
-  // One clone per NAV_ITEMS entry, each carrying the kind that picks its panel.
+  // One clone per nav entry, each carrying the kind that picks its panel. Other extensions add entries by
+  // pushing { kind, label, icon, render(panel, target) } to window.__cdxNavPages.
   function makeItems(template) {
-    return NAV_ITEMS.map(function (spec) {
+    return NAV_ITEMS.concat(window.__cdxNavPages || []).map(function (spec) {
       var item = makeItem(template, spec.label, spec.icon);
       // Only the rows whose label had to be shortened carry one: a tooltip that
       // repeats the label it is on is noise.
       if (spec.tooltip) item.control.setAttribute("title", spec.tooltip);
       item.kind = spec.kind;
+      item.render = spec.render;
       return item;
     });
   }
@@ -1571,6 +1727,20 @@
     return (p.r * 0.299 + p.g * 0.587 + p.b * 0.114) < 128;
   }
 
+  // The native dropdown list paints its own background; give it the page's colors or it comes out white on white.
+  function themed(sel) {
+    var bg = "", ink = getComputedStyle(sel).color;
+    for (var n = sel; n && n.nodeType === 1; n = n.parentElement) { // first opaque surface behind the select
+      var c = getComputedStyle(n).backgroundColor;
+      if (c && c !== "transparent" && !/(,|\/)\s*0(\.\d+)?\)$/.test(c)) { bg = c; break; }
+    }
+    var rgb = (ink.match(/[\d.]+/g) || []).map(Number), light = rgb[0] + rgb[1] + rgb[2] > 384; // light text means a dark page
+    if (!bg) bg = light ? "rgb(38,38,36)" : "rgb(255,255,255)";
+    sel.style.colorScheme = light ? "dark" : "light";
+    [].forEach.call(sel.querySelectorAll("option, optgroup"), function (o) { o.style.backgroundColor = bg; o.style.color = ink; });
+    return sel;
+  }
+
   function paintSurface(panel) {
     var node = panel;
     var surface = "";
@@ -1682,11 +1852,16 @@
       toast("Claude's Settings layout has changed, so the Extensions page cannot open. Check for an update.", true);
       return;
     }
+    // Another page's late redraws must not land on this one: it gets a panel of its own.
+    if (mounted.panel && mounted.kind !== kind) { mounted.panel.remove(); mounted.panel = null; pane.style.display = mounted.paneDisplay; }
+    mounted.kind = kind;
     if (!mounted.panel) {
       mounted.pane = pane;
       mounted.paneDisplay = pane.style.display;
       pane.style.display = "none";
       mounted.panel = el("div", "cdbx-panel");
+      // Every dropdown on every page: paint it as it takes focus, before the list opens.
+      mounted.panel.addEventListener("focusin", function (e) { if (e.target.tagName === "SELECT") themed(e.target); });
       // A click on a headline label replays the quick sheen sweep; nothing else.
       mounted.panel.addEventListener("click", function (ev) {
         var t = ev.target;
@@ -1705,7 +1880,7 @@
       paintSurface(mounted.panel);
     }
     selectOurs(item.control);
-    var render = renderExtensions;
+    var render = item.render || renderExtensions;
     render(mounted.panel, target);
     if (!target) mounted.panel.scrollTop = 0;
   }

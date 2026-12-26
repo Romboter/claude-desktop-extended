@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "dark": {
+    "primary": "#aa1111",
+    "on_primary": "#000000",
+    "secondary": "#222222",
+    "tertiary": "#33bb33",
+    "error": "#cc4444",
+    "surface": "#101010",
+    "on_surface": "#eeeeee",
+    "surface_container": "#303030",
+    "terminal": {
+      "normal": { "red": "#550000", "green": "#005500", "yellow": "#555500" }
+    }
+  },
+  "light": {
+    "primary": "#1111aa",
+    "on_primary": "#ffffff",
+    "secondary": "#444444",
+    "tertiary": "#bb33bb",
+    "error": "#884444",
+    "surface": "#fafafa",
+    "on_surface": "#111111",
+    "surface_container": "#dddddd",
+    "terminal": {
+      "normal": { "red": "#660000", "green": "#006600", "yellow": "#666600" }
+    }
+  }
+}

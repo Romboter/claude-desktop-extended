@@ -12,6 +12,7 @@ The patcher adds one `require` of our loader to the app, on the user's PC. Every
 | `build/` | dev build, and the Linux `.deb` |
 | `scripts/` | release checks and boot tests |
 | `tests/` | unit and DOM tests, plus one test extension per hook |
+| `dev/` | development tools, not in releases; `dev/drive/` runs scripts inside a dev build |
 
 ### Inside `loader/`
 
@@ -30,6 +31,28 @@ The patcher adds one `require` of our loader to the app, on the user's PC. Every
 - `settings-panel`: the Extensions page in Settings
 - `about-version`: shows the version in About
 - `update-button`: shows the update button at once
+- `themes`: the Themes page and the Ctrl+Shift+T picker
+
+### Themes
+
+`themes/engine.js` puts the active theme on the app's own pages with `insertCSS`, never on third-party pages.
+Pop-outs are `about:blank` windows whose `opener` is null, so they are noted when an app page creates them
+(`did-create-window`). A backdrop scene is inline SVG whose `<style>` would apply to the whole page, so
+`css.js` holds its selectors and keyframe names to the backdrop. A scene drawn only for light or only for dark is off
+in the other mode. 
+Themes are data. `sources.js` downloads them: the index's own bundles are hash-checked zips, Noctalia and the
+repos you add are read at a commit, and a failed download keeps the old copy. `CDX_THEMES_URL` points at another
+index. A theme that gives only a few colors (surface, text, accent, ...) is expanded on your PC: `make-colors.mjs`
+lays out the color ramps and the table in `colors.js` picks a stop for each variable the app reads. CSS from an added
+repo, link or zip applies only after you allow that exact text.
+
+Your own themes are two more sources. `own.js` reads `themes.d/` in the app's data folder and watches it: any
+write there, a file named `reload` included, loads it again and repaints. A file that does not parse keeps what it
+last held and is named on the page. `added.js` installs link and zip themes, all of a download or none of it. An
+overlay is merged into the active theme's colors before painting, and `messageStyle` becomes extra rules in
+`css.js`. The choice is kept in `cdx-themes.json` in the
+data folder. A preview is the same painting with a palette held in memory (and `mode.js` holding the pages' `data-mode` to match); its bar (`bar.html`) is a view of its own
+over the window, which the engine never themes. `extensions/themes/NOTICE` has the licences of the ported files.
 
 ## Hooks
 
@@ -97,4 +120,3 @@ node tests/settings-dom.test.mjs   # needs Chrome
 - **Spawn hook:** not built. A source patch on `buildSessionEnv` covers the one need so far.
 - **`utilityProcess.fork`** is patched by assignment. A Proxy clashed with the app's own wrapper and overflowed the stack.
 - **The loader patches `fs.readFileSync`** because the app compiles its code in a way `Module._compile` never sees.
-- **Themes:** will get their own Settings page and catalog repo. Not started.
