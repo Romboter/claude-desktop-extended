@@ -117,6 +117,42 @@ require("../extensions/themes/colors").ready().then(() => {
   assert.strictEqual(store.overlay(null, theme), null);
   assert.throws(() => store.prepare({ hidden: true, accent: "red" }), /accent is not a #rrggbb color/);
   assert.throws(() => store.prepare({ hidden: true, dark: { surface: "#12" } }), /surface is not/);
+
+  // message styles: one value each, and readable unless the theme is your own
+  const dual = (messageStyle) => ({ light: { "--bg-100": "0 0% 100%", "--text-000": "0 0% 0%" }, dark: { "--bg-100": "0 0% 0%", "--text-000": "0 0% 100%" }, messageStyle });
+  const why = (t) => store.validate(t);
+  assert.strictEqual(why(dual({ user: { radius: "4px", shadow: "0 0 4px rgba(0,0,0,0.5)" }, claude: { fontStyle: "italic" } })), null);
+  for (const bad of [{ user: { background: "red;}*{display:none" } }, { user: { background: "url(https://x/y)" } }, { user: { shadow: "0 0 4px rgba(0,0,0" } },
+    { user: { display: "none" } }, { user: { radius: 4 } }, { system: {} }, { user: "x" }, "x"]) {
+    assert(why(dual(bad)), JSON.stringify(bad));
+    assert.throws(() => store.prepare(dual(bad), { adjust: false, own: true }), undefined, "own too: " + JSON.stringify(bad));
+    assert(why({ light: { messageStyle: bad } }), "in a mode: " + JSON.stringify(bad));
+  }
+  for (const faint of [{ user: { color: "#222222", background: "#222222" } }, { claude: { color: "transparent" } }, { user: { background: "#000000" } }]) {
+    assert.match(why(dual(faint)), /messageStyle/, JSON.stringify(faint));
+    assert(store.prepare(dual(faint), { adjust: false, own: true }));
+  }
+  assert.strictEqual(why(dual({ user: { color: "#000000", background: "#eeeeee" } })), null);
+  assert.match(why({ dark: { surface: "#101010", text: "#eeeeee", messageStyle: { user: { background: "#dddddd" } } } }), /messageStyle/);
+  assert.strictEqual(why({ dark: { surface: "#101010", text: "#eeeeee", messageStyle: { user: { background: "#202020" } } } }), null);
+  assert(why({ dark: { surface: "#101010", text: "#eeeeee", overrides: { "--text-000": "#111111" } }, messageStyle: { user: { background: "#202020" } } }));
+  assert(why({ extends: "a", messageStyle: { user: { background: "#202020" } } }), "nothing to compare with");
+
+  // a few-color mode keeps its style when expanded; a base's style is inherited, and dropped where it can no longer be read
+  const few = store.prepare({ dark: { surface: "#101010", text: "#eeeeee", messageStyle: { user: { radius: "2px" } } } });
+  assert.deepStrictEqual(few.dark.messageStyle, { user: { radius: "2px" } });
+  const chain = new Map([["claude/a", store.prepare(dual({ user: { background: "#eeeeee", color: "#000000" } }))],
+    ["claude/base", store.prepare({ dark: { "--bg-100": "0 0% 0%", "--text-000": "0 0% 100%" }, messageStyle: { user: { background: "#000000" } } })],
+    ["claude/kid", store.prepare({ extends: "a", light: {} })],
+    ["claude/faint", store.prepare({ extends: "base", dark: { "--text-000": "0 0% 1%" } })],
+    ["own/faint", store.prepare({ extends: "claude/base", dark: { "--text-000": "0 0% 1%" } }, { own: true })]]);
+  assert.deepStrictEqual(store.resolve("claude/kid", chain).messageStyle, { user: { background: "#eeeeee", color: "#000000" } });
+  assert.strictEqual(store.resolve("claude/faint", chain).messageStyle, undefined);
+  assert(store.resolve("own/faint", chain).messageStyle);
+  // wallpaper colors that would hide a theme's messages drop its style
+  const base = store.resolve("claude/base", chain);
+  assert(store.overlay(base, { accent: "#ff0000" }).messageStyle);
+  assert.strictEqual(store.overlay(base, { text: "#010101", surface: "#000000" }).messageStyle, undefined);
   log("themes-store overlay ok");
 }).catch((e) => { process.exitCode = 1; process.stderr.write(e.stack + "\n"); });
 

@@ -6,7 +6,7 @@ const path = require("path");
 const colors = require("./colors");
 
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
-const INHERIT = ["chatFont", "spinner", "backdrop", "customCss"];
+const INHERIT = ["chatFont", "spinner", "backdrop", "customCss", "messageStyle"];
 const MAX_DEPTH = 8;
 const log = (msg) => console.log("[cdx themes] " + msg);
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
@@ -87,7 +87,60 @@ function markupProblem(text) {
   return styleProblem(text) || cssProblem(s);
 }
 
-function validate(theme) { // -> reason it is refused, or null
+// ---------- message styles ----------
+const STYLE_KEYS = ["background", "color", "radius", "border", "shadow", "fontStyle", "fontWeight"];
+const SIDES = ["user", "claude"];
+
+// Each string is one CSS value in css.js: no way out of the declaration, no quotes, nothing that loads anything.
+function styleShapeProblem(style) {
+  if (!isObj(style)) return "messageStyle is not an object";
+  for (const [who, s] of Object.entries(style)) {
+    if (!SIDES.includes(who) || !isObj(s)) return "messageStyle has " + who + ", not user or claude styles";
+    for (const [k, v] of Object.entries(s)) {
+      if (!STYLE_KEYS.includes(k)) return "messageStyle has " + k;
+      let open = 0;
+      for (const c of typeof v === "string" ? v : "") if (c === "(") open++; else if (c === ")" && --open < 0) break;
+      if (typeof v !== "string" || !/^[\w\s#.,%()+-]*(\/[\w\s#.,%()+-]*)?$/.test(v) || open || /url\s*\(/i.test(v)) return "messageStyle " + k + " is not a plain value";
+    }
+  }
+  return null;
+}
+
+function hexOf(value) { // "#rrggbb" or "H S% L%" -> "#rrggbb"; anything else -> undefined
+  if (/^#[0-9a-f]{6}$/i.test(value)) return value;
+  const m = /^\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%\s*$/.exec(String(value));
+  if (!m) return undefined;
+  const l = m[3] / 100, a = (m[2] / 100) * Math.min(l, 1 - l);
+  return "#" + [0, 8, 4].map((n) => { const k = (n + m[1] / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, "0"); }).join("");
+}
+function contrast(a, b) {
+  const lum = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .reduce((s, c, i) => s + (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4) * [0.2126, 0.7152, 0.0722][i], 0);
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+
+// Why a style would hide a message's text, or null. A side that changes no color leaves Claude's own pair.
+function unreadable(theme) {
+  for (const m of ["light", "dark"]) {
+    const mode = (theme.light || theme.dark ? theme[m] || theme.light || theme.dark : theme) || {};
+    // a few-color mode that is not expanded yet is read as written, so that checking it does not expand it
+    const written = Object.getOwnPropertyDescriptor(theme, m)?.get ? unexpanded.get(theme)[m] || unexpanded.get(theme)[m === "light" ? "dark" : "light"] : mode;
+    const color = (name, few) => hexOf(written.overrides?.[name] ?? written[name] ?? written[few]);
+    for (const who of SIDES) {
+      const s = { ...theme.messageStyle?.[who], ...written.messageStyle?.[who] };
+      if (s.background === undefined && s.color === undefined) continue;
+      for (const k of ["background", "color"]) if (s[k] !== undefined && !/^#[0-9a-f]{6}$/i.test(s[k])) return "messageStyle " + k + " is not a #rrggbb color";
+      const bg = s.background ?? color("--bg-100", "surface"), fg = s.color ?? color("--text-000", "text");
+      if (!bg || !fg) return "messageStyle needs both color and background, or the theme's own colors";
+      if (contrast(fg, bg) < 4.5) return "messageStyle for " + who + " is hard to read in " + m + " mode";
+    }
+  }
+  return null;
+}
+
+// own: the user's own theme, which may be as faint as they like
+function validate(theme, { own = false } = {}) { // -> reason it is refused, or null
   if (!isObj(theme)) return "not a theme object";
   let reason = null;
   (function walk(v, key, depth) {
@@ -95,6 +148,7 @@ function validate(theme) { // -> reason it is refused, or null
     if (depth > 8) { reason = "nested too deeply"; return; }
     // a color and a font are pasted into the stylesheet as they are: they must not end their declaration
     if (key.startsWith("--") && !/^--[\w-]+$/.test(key)) { reason = "a bad variable name"; return; }
+    if (key === "messageStyle") { reason = styleShapeProblem(v); return; }
     if (typeof v === "string") {
       if ((key.startsWith("--") || key === "chatFont") && /[{};]|\/\*/.test(v)) { reason = key + " is more than one value"; return; }
       const p = /svg$/i.test(key) || v.includes("<") && !/css$/i.test(key) ? markupProblem(v) : cssProblem(v);
@@ -102,7 +156,7 @@ function validate(theme) { // -> reason it is refused, or null
     } else if (Array.isArray(v)) v.forEach((x) => walk(x, key, depth + 1));
     else if (isObj(v)) for (const [k, x] of Object.entries(v)) { if (depth || !META.has(k)) walk(x, k, depth + 1); }
   })(theme, "theme", 0);
-  return reason;
+  return reason || (own ? null : unreadable(theme));
 }
 
 // A few-color mode is expanded when first read (it needs colors.ready()): that takes about 15 ms, and the
@@ -122,14 +176,15 @@ function lazy(theme, adjust) {
     checkColors(few);
     given[m] = few;
     let out;
-    Object.defineProperty(theme, m, { enumerable: true, get: () => out || (out = colors.expand(few, { adjust })) });
+    const expand = () => Object.assign(colors.expand(few, { adjust }), few.messageStyle && { messageStyle: few.messageStyle });
+    Object.defineProperty(theme, m, { enumerable: true, get: () => out || (out = expand()) });
   }
   if (given.light || given.dark) unexpanded.set(theme, given);
 }
 
 // Checks a theme and readies it for use, in place. Throws the reason it is refused.
-function prepare(theme, { adjust = true } = {}) {
-  const reason = validate(theme);
+function prepare(theme, { adjust = true, own = false } = {}) {
+  const reason = validate(theme, { own });
   if (reason) throw new Error(reason);
   // a hidden theme may be an overlay, whose colors need no surface or text
   if (theme.hidden) for (const m of [theme, theme.light, theme.dark]) if (isObj(m)) checkColors(m);
@@ -206,7 +261,18 @@ function effective(id, themes, seen) {
   return out;
 }
 
-const resolve = (id, themes) => (themes.has(id) ? effective(id, themes, new Set()) : null);
+function withoutStyle(theme) {
+  const { messageStyle, ...out } = theme;
+  for (const m of ["light", "dark"]) if (out[m]) { const { messageStyle: _, ...mode } = out[m]; out[m] = mode; }
+  return out;
+}
+
+// "extends" can put a base's message style over a child's colors: only the merged result shows whether it reads.
+function resolve(id, themes) {
+  if (!themes.has(id)) return null;
+  const out = effective(id, themes, new Set());
+  return out !== themes.get(id) && !id.startsWith("own/") && unreadable(out) ? withoutStyle(out) : out;
+}
 
 // The overlay's colors over the theme, per mode. Everything that is not a color stays the theme's.
 function overlay(theme, over) {
@@ -215,7 +281,9 @@ function overlay(theme, over) {
   const given = unexpanded.get(over) || {}; // what was written, not the whole palette expanded from it
   const pick = (m) => Object.fromEntries(Object.entries(isObj(m) ? m : {}).filter(([k]) => k.startsWith("--") || FEW.includes(k)));
   const mode = (m) => colors.overlay(base[m], { ...pick(over), ...pick(given[m] || over[m]) }, m === "dark");
-  return { ...theme, light: mode("light"), dark: mode("dark") };
+  const out = { ...theme, light: mode("light"), dark: mode("dark") };
+  // wallpaper colors must not hide the messages of a theme that could be read without them
+  return !unreadable(theme) && unreadable(out) ? withoutStyle(out) : out;
 }
 
 module.exports = { readConfig, writeConfig, loadThemes, resolve, overlay, validate, prepare, variants, fewColors, RESERVED };

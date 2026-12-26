@@ -36,7 +36,7 @@ function load(dir, previous) { // -> {themes: Map id -> theme, files: Map id -> 
     for (const [key, theme] of map ? Object.entries(data.themes) : [[null, data]]) {
       const name = slug(key === null ? stem(file) : key), label = key === null ? "" : key + ": ";
       if (!name) { bad(file, label + "the name has no letters or digits"); continue; }
-      try { add(name, file, key, store.prepare(theme, { adjust: false })); }
+      try { add(name, file, key, store.prepare(theme, { adjust: false, own: true })); }
       catch (e) { bad(file, label + e.message); }
     }
   }

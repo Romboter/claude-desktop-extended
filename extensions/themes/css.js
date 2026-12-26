@@ -15,6 +15,23 @@ if(Array.isArray(v))return v.filter(function(x){return typeof x==="string"}).joi
 return "";
 }
 // The custom CSS a resolved theme would apply.
+// Message styles (ours, not the fork's). The selectors are claude.ai's, the same in Chat and Code.
+const MESSAGES={user:"[data-cds=UserMessage] .cds-message-bubble",claude:"[data-cds=AssistantMessage] [data-cds=Prose]"};
+const DECLARATIONS={background:"background",color:"color",radius:"border-radius",border:"border",shadow:"box-shadow",fontStyle:"font-style",fontWeight:"font-weight"};
+function __cdb_messageCss(t,v){
+let out="";
+for(const mode of ["light","dark"])for(const who in MESSAGES){
+const style={...(t.messageStyle&&t.messageStyle[who]),...(v[mode]&&v[mode].messageStyle&&v[mode].messageStyle[who])};
+const decls=Object.keys(DECLARATIONS).filter(k=>style[k]).map(k=>DECLARATIONS[k]+":"+style[k]+"!important");
+if(!decls.length)continue;
+// the app's own bubble has padding; Claude's reply has none, and needs it once it is boxed
+if(who==="claude"&&(style.background||style.border))decls.push("padding:var(--cds-message-bubble-pad-y,8px) var(--cds-message-bubble-pad-x,12px)!important");
+const sel="[data-mode="+mode+"] "+MESSAGES[who];
+out+=sel+"{"+decls.join(";")+"}";
+if(style.color)out+=sel+" :is(p,li,h1,h2,h3,h4,h5,h6,strong,em,blockquote,td,th){color:"+style.color+"!important}";
+}
+return out;
+}
 function __cdb_customCss(t){var v=__cdb_variants(t);return v?__cdb_toCss(t.customCss)||__cdb_toCss(v.light&&v.light.customCss):""}
 function __cdb_isVarMap(o){
 if(!o||typeof o!=="object")return false;
@@ -223,6 +240,7 @@ css+="html .font-claude-response-body,html .font-claude-response-title,html .fon
 css+=":root{--theme-font-override:1}";
 fontFlag=true;
 }
+css+=__cdb_messageCss(theme,v);
 // customCss: top-level and per-theme (string or array). Supported as before.
 var themeExtra=__cdb_customCss(theme);
 if(themeExtra&&!(cfg&&cfg.noCustomCss))css+="\n"+themeExtra;

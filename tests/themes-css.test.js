@@ -38,6 +38,27 @@ assert(frost({ frostField: true }).includes("[data-cds-part=composer-card]):has(
 // the composer of current app builds (Chat and Code), not only the older Chat one
 assert(frost({ frostPanel: true }).includes(":is([data-chat-input-container],[data-code-composer-column]) [data-cds=ChatComposer]{border-radius"));
 
+// ---------- message styles ----------
+{
+  const USER = "[data-cds=UserMessage] .cds-message-bubble", CLAUDE = "[data-cds=AssistantMessage] [data-cds=Prose]";
+  const plain = load("catppuccin-mocha");
+  const styled = (messageStyle, dark) => ({ ...plain, messageStyle, ...(dark && { dark: { ...plain.dark, messageStyle: dark } }) });
+  const sheet = (t) => css.build(t, on).css;
+  const one = sheet(styled({ user: { background: "#222222", radius: "4px" } }));
+  for (const m of ["light", "dark"]) assert(one.includes("[data-mode=" + m + "] " + USER + "{background:#222222!important;border-radius:4px!important}"), m);
+  assert(!one.includes(CLAUDE));
+  const two = sheet(styled({ user: { background: "#222222", radius: "4px" } }, { user: { background: "#333333" } }));
+  assert(two.includes("[data-mode=light] " + USER + "{background:#222222!important;"));
+  assert(two.includes("[data-mode=dark] " + USER + "{background:#333333!important;border-radius:4px!important}"));
+  const all = sheet(styled({ claude: { color: "#eeeeee", background: "#111111", border: "1px solid #ff0000", shadow: "0 0 4px rgba(0,0,0,0.5)", fontStyle: "italic", fontWeight: "600" } }));
+  const rule = all.split("[data-mode=light] " + CLAUDE + "{")[1].split("}")[0];
+  for (const d of ["color:#eeeeee", "border:1px solid #ff0000", "box-shadow:0 0 4px rgba(0,0,0,0.5)", "font-style:italic", "font-weight:600", "padding:"]) assert(rule.includes(d), d);
+  assert(all.includes(CLAUDE + " :is(p,li,"), "text in the message takes the color too");
+  // before the theme's own CSS, so that can still change it
+  const own = sheet({ ...styled({ user: { radius: "4px" } }), customCss: ".mine{}" });
+  assert(own.indexOf(USER) < own.indexOf(".mine{}"));
+}
+
 assert.strictEqual(css.hslHex("0 0% 100%"), "#ffffff");
 assert.strictEqual(css.scenes().find((s) => s.id === "aurora").id, "aurora");
 // A scene's <style> is global in the page: ".flex" or "path{...}" in one restyles the app's own elements.
