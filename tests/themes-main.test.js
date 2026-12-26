@@ -424,7 +424,9 @@ async function sourceKinds() {
   assert.strictEqual(src(s, "noctalia").installed, C(1));
   assert.strictEqual(src(s, "tinted").on, true);
   const nord = s.themes.find((t) => t.id === "tinted/nord"); // listed from its few colors, one palette for both modes
-  assert.deepStrictEqual(nord.light, ["#000000", "#ffffff", "#3366ff", "#3a3a46", "#3a3a46", "#3a3a46", "#3a3a46"]);
+  // what it gives is shown as written; what it leaves out is what painting it will use, not a grey placeholder
+  assert.deepStrictEqual(nord.light.slice(0, 3), ["#000000", "#ffffff", "#3366ff"]);
+  assert(nord.light.length === 7 && nord.light.every((c) => /^#[0-9a-f]{6}$/.test(c) && c !== "#3a3a46"), String(nord.light));
   assert.deepStrictEqual(nord.dark, nord.light);
   await assert.rejects(async () => call("source", "nope", true), /unknown source/);
   // turning off keeps the active theme applied, and favorites

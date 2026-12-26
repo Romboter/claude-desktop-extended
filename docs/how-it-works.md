@@ -39,8 +39,12 @@ The patcher adds one `require` of our loader to the app, on the user's PC. Every
 Pop-outs are `about:blank` windows whose `opener` is null, so they are noted when an app page creates them
 (`did-create-window`). A backdrop scene is inline SVG whose `<style>` would apply to the whole page, so
 `css.js` holds its selectors and keyframe names to the backdrop. A scene drawn only for light or only for dark is off
-in the other mode. Themes are data, downloaded as one
-hash-checked zip; `CDX_THEMES_URL` points at another index. The choice is kept in `cdx-themes.json` in the
+in the other mode. 
+Themes are data. `sources.js` downloads them: the index's own bundles are hash-checked zips, Noctalia and the
+repos you add are read at a commit, and a failed download keeps the old copy. `CDX_THEMES_URL` points at another
+index. A theme that gives only a few colors (surface, text, accent, ...) is expanded on your PC: `make-colors.mjs`
+lays out the color ramps and the table in `colors.js` picks a stop for each variable the app reads. CSS from an added
+repo applies only after you allow that exact text. The choice is kept in `cdx-themes.json` in the
 data folder. A preview is the same painting with a palette held in memory (and `mode.js` holding the pages' `data-mode` to match); its bar (`bar.html`) is a view of its own
 over the window, which the engine never themes. `extensions/themes/NOTICE` has the licences of the ported files.
 
@@ -110,4 +114,3 @@ node tests/settings-dom.test.mjs   # needs Chrome
 - **Spawn hook:** not built. A source patch on `buildSessionEnv` covers the one need so far.
 - **`utilityProcess.fork`** is patched by assignment. A Proxy clashed with the app's own wrapper and overflowed the stack.
 - **The loader patches `fs.readFileSync`** because the app compiles its code in a way `Module._compile` never sees.
-- **Themes:** will get their own Settings page and catalog repo. Not started.

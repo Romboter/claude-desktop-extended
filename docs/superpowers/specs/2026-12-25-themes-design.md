@@ -95,11 +95,12 @@ Our engine colors the whole app for color themes, the Code tab included. It does
 A theme gives a few colors (surfaces, text, accent, danger, success, warning) and the engine derives the full set of about 100. Any single color can be overridden.
 
 - **Phase:** the helper, the few-color format and converting the fork's themes to it are phase 2. Phase 1 keeps the fork's variables as they are.
+- **Mapping:** the helper's ramps are mapped to our variables (`--bg-100`, `--text-000`, ...) by the table in `extensions/themes/colors.js`, not to the app's `--cds-*` names.
 - **Derivation:** bundle Claude's `make-colors.js`, unchanged, so our shades match mods exactly. Update it by copying the new file; it changes between Claude builds.
 - **Used:** when we publish, and in the app for your own themes and downloaded sources.
-- **One vocabulary:** `overrides` uses the helper's color names. The fork's themes are converted to them when we publish. Your own themes may still use the fork's variable names, which the engine maps with the same table.
+- **One vocabulary:** `overrides` uses the app's variable names (`--bg-100`, ...), the same as the fork's themes, and is laid over what the helper derives.
 - **To prove first, in phase 1:** that the engine can apply the helper's color names in the app, Chat and the side panel included, and that converted fork themes look as they did.
-- **Test result, 2026-12-25 (Windows):** the fork's CSS themed the Code tab, sidebar and title area. Setting `--cds-neutral-N` from the helper's `gray-N` values left the app almost entirely stock, so phase 2 needs its own mapping from the helper's names.
+- **Test result, 2026-12-25 (Windows):** the fork's CSS themed the Code tab, sidebar and title area. Setting `--cds-neutral-N` from the helper's `gray-N` values left the app almost entirely stock, so the mapping goes from the helper's names to our variables.
 
 ## Theme sources
 

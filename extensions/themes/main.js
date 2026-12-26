@@ -57,14 +57,16 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
   const shown = (id) => { const source = id.split("/")[0]; return isOn(source) && list().some((s) => s.id === source) && !themes.get(id).hidden; };
 
   function entry(id) {
-    // a plain few-color theme is listed from its own colors, without expanding it
+    // A few-color theme that gives all seven is listed from them, without expanding it; one that leaves some
+    // out is expanded, so those swatches show the colors it will be painted with.
     const few = store.fewColors(themes.get(id));
-    const t = few ? themes.get(id) : store.resolve(id, themes);
-    const v = (!few && store.variants(t)) || { light: {}, dark: {} };
-    const swatches = (m) => (few ? FEW_SWATCHES.map((k) => few[m][k]) : SWATCHES.map((k) => css.hslHex(v[m][k]))).map((c) => c || "#3a3a46");
+    const plain = few && ["light", "dark"].every((m) => FEW_SWATCHES.every((k) => few[m][k]));
+    const t = plain ? themes.get(id) : store.resolve(id, themes);
+    const v = (!plain && store.variants(t)) || { light: {}, dark: {} };
+    const swatches = (m) => SWATCHES.map((k, i) => (few && few[m][FEW_SWATCHES[i]]) || css.hslHex(v[m][k]) || "#3a3a46");
     let changelog = "";
     try { changelog = fs.readFileSync(path.join(root, ...id.split("/"), "CHANGELOG.md"), "utf8"); } catch {}
-    const backdrop = t.backdrop || (!few && t.light && t.light.backdrop);
+    const backdrop = t.backdrop || (!plain && t.light && t.light.backdrop);
     return {
       id,
       title: String(t.title || id.split("/")[1]),

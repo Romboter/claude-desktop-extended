@@ -57,6 +57,8 @@ Find them in **Settings → Extensions**.
 
 **Settings → Themes** restyles the whole app, and Ctrl+Shift+T opens a quick picker. The themes are downloaded the first time.
 
+The page's **Sources** button turns on more: tinted-theming (base16 and base24) and Noctalia, both off to start, or a GitHub repo you add by link. Each downloads when you turn it on and then works offline. Added repos are not reviewed, and their custom CSS asks before it applies.
+
 Core features are built in. Everything else lives in a separate catalog repo, `claude-desktop-extended-extensions`, so a broken extension never holds up a release.
 
 > The catalog is private for now, so **Browse catalog** does not work yet.
