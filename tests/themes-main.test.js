@@ -12,8 +12,8 @@ const bundle = zip([
   ["themes/catppuccin-mocha/theme.json", JSON.stringify(read("catppuccin-mocha"))],
   ["themes/base/theme.json", JSON.stringify({ ...read("gta-vi"), name: "base", hidden: true, info: "javascript:alert(1)" })],
 ]);
-const index = { version: 1, sources: [{ id: "claude", title: "Claude Extended", version: "v1", url: "u/zip", sha256: crypto.createHash("sha256").update(bundle).digest("hex") }] };
-const online = async (u) => new Response(u === "u/zip" ? bundle : JSON.stringify(index));
+const index = { version: 1, sources: [{ id: "claude", title: "Claude Extended", version: "v1", url: "https://x/zip", sha256: crypto.createHash("sha256").update(bundle).digest("hex") }] };
+const online = async (u) => new Response(u === "https://x/zip" ? bundle : JSON.stringify(index));
 const offline = async () => { throw new Error("getaddrinfo ENOTFOUND"); };
 
 const tick = () => new Promise((r) => setTimeout(r, 20));
@@ -41,7 +41,13 @@ const saved = () => JSON.parse(fs.readFileSync(cfgFile, "utf8"));
   assert.strictEqual(s.active, "");
   assert.strictEqual(s.missing, "");
   assert.deepStrictEqual(s.options, { backdrop: "", animations: true, frostPanel: false, frostField: false });
-  assert.deepStrictEqual(s.sources, [{ id: "claude", title: "Claude Extended", installed: null, error: null }]);
+  const row = (id, title, on, installed, url = "") => ({ id, title, on, installed, update: false, removable: false, url, error: null });
+  const builtin = (installed) => [
+    row("claude", "Claude Extended", true, installed),
+    row("tinted", "tinted-theming", false, null, "https://github.com/tinted-theming/schemes"),
+    row("noctalia", "Noctalia", false, null, "https://github.com/noctalia-dev/community-palettes"),
+  ];
+  assert.deepStrictEqual(s.sources, builtin(null));
   assert.deepStrictEqual(s.themes, []);
   assert(s.scenes.some((x) => x.id === "aurora"));
 
@@ -52,7 +58,7 @@ const saved = () => JSON.parse(fs.readFileSync(cfgFile, "utf8"));
   t = boot(online);
   const [a, b] = await Promise.all([t.c.sync(), t.c.sync()]); // two pages opening at once
   assert.deepStrictEqual(a, b);
-  assert.deepStrictEqual(a.sources, [{ id: "claude", title: "Claude Extended", installed: "v1", error: null }]);
+  assert.deepStrictEqual(a.sources, builtin("v1"));
   assert.deepStrictEqual(a.themes.map((x) => x.id), ["claude/catppuccin-mocha", "claude/gta-vi"]); // hidden left out
   const gta = a.themes[1];
   assert.deepStrictEqual(Object.keys(gta), ["id", "title", "description", "tags", "light", "dark", "version", "author", "repository", "info", "changelog", "backdrop"]);
@@ -251,6 +257,180 @@ const saved = () => JSON.parse(fs.readFileSync(cfgFile, "utf8"));
   s = await t.c.apply("claude/gta-vi");
   assert.deepStrictEqual([s.previous, s.missing], ["", ""]);
 
+  await sourceKinds();
   fs.rmSync(userData, { recursive: true, force: true });
   console.log("themes main ok");
 })().catch((e) => { console.error(e); process.exit(1); });
+
+// ---------- source kinds, switches and updates ----------
+async function sourceKinds() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cdx-themes-src-"));
+  const yaml = (name, bg) => `name: "${name}"\nvariant: "dark"\npalette:\n  base00: "${bg}"\n  base05: "#dddddd"\n  base0D: "#3366ff"\n`;
+  const palette = JSON.stringify(require("./fixtures/themes/alpenglow.noctalia.json"));
+  const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
+  const top = (files) => zip(files.map(([n, c]) => ["repo-abc/" + n, Buffer.from(c)])); // as GitHub zips them
+  const claude = zip([["themes/gta-vi/theme.json", JSON.stringify(read("gta-vi"))]]);
+  const tinted = zip([["themes/nord/theme.json", '{"title":"Nord","dark":{"surface":"#000000","text":"#ffffff","accent":"#3366ff"}}']]);
+  const C = (n) => String(n).repeat(40);
+  const noct = top([["Alpenglow/Alpenglow.json", palette], ["Bad/Bad.json", "{"], ["README.md", ""]]);
+
+  const web = new Map(), asked = [];
+  const put = (url, body, status = 200) => web.set(url, { body, status });
+  const fetchFn = async (u) => {
+    asked.push(u);
+    const hit = web.get(u) || { body: "", status: 404 };
+    return new Response(hit.body, { status: hit.status });
+  };
+  const INDEX = require("../extensions/themes/sources").INDEX_URL;
+  const publish = (tintedVersion, noctCommit) => put(INDEX, JSON.stringify({ version: 1, sources: [
+    { id: "claude", version: "c1", url: "https://x/claude.zip", sha256: sha(claude) },
+    { id: "tinted", version: tintedVersion, url: "https://x/tinted.zip", sha256: sha(tinted) },
+    { id: "noctalia", kind: "noctalia", repo: "noctalia-dev/community-palettes", commit: noctCommit },
+  ] }));
+  publish("t1", C(1));
+  put("https://x/claude.zip", claude);
+  put("https://x/tinted.zip", tinted);
+  for (const c of [C(1), C(2)]) put("https://codeload.github.com/noctalia-dev/community-palettes/zip/" + c, noct);
+  const repo = (name, commit, files) => {
+    put(`https://api.github.com/repos/${name}/commits/HEAD`, JSON.stringify({ sha: commit }));
+    put(`https://codeload.github.com/${name}/zip/${commit}`, top(files));
+  };
+
+  const electron = {
+    app: Object.assign(new EventEmitter(), { getPath: () => dir }),
+    nativeTheme: Object.assign(new EventEmitter(), { shouldUseDarkColors: false }),
+    systemPreferences: { getAnimationSettings: () => ({ prefersReducedMotion: false }) },
+    webContents: { getAllWebContents: () => [] },
+    BrowserWindow: { fromWebContents: () => null },
+  };
+  const channels = {};
+  const boot2 = () => main.start({ handle: (n, f) => (channels[n] = (...a) => f({}, ...a)), log() {}, dataDir: () => path.join(dir, "data") }, electron, fetchFn);
+  const call = (n, ...a) => channels[n](...a);
+  const ids = (s) => s.themes.map((t) => t.id);
+  const src = (s, id) => s.sources.find((x) => x.id === id);
+  const on = (folder) => fs.existsSync(path.join(dir, "data", folder));
+  boot2();
+
+  // an off source lists nothing and is not downloaded
+  let s = await call("sync");
+  assert.deepStrictEqual(ids(s), ["claude/gta-vi"]);
+  assert(!on("tinted") && !on("noctalia") && !asked.includes("https://x/tinted.zip"));
+  // turning on downloads
+  s = await call("source", "tinted", true);
+  s = await call("source", "noctalia", true);
+  assert.deepStrictEqual(ids(s), ["claude/gta-vi", "noctalia/alpenglow", "tinted/nord"]);
+  assert.strictEqual(src(s, "noctalia").installed, C(1));
+  assert.strictEqual(src(s, "tinted").on, true);
+  const nord = s.themes.find((t) => t.id === "tinted/nord"); // listed from its few colors, one palette for both modes
+  assert.deepStrictEqual(nord.light, ["#000000", "#ffffff", "#3366ff", "#3a3a46", "#3a3a46", "#3a3a46", "#3a3a46"]);
+  assert.deepStrictEqual(nord.dark, nord.light);
+  await assert.rejects(async () => call("source", "nope", true), /unknown source/);
+  // turning off keeps the active theme applied, and favorites
+  await call("apply", "tinted/nord");
+  await call("favorite", "tinted/nord", true);
+  s = await call("source", "tinted", false);
+  assert.deepStrictEqual([s.active, s.missing, s.favorites], ["tinted/nord", "", ["tinted/nord"]]);
+  assert.deepStrictEqual(ids(s), ["claude/gta-vi", "noctalia/alpenglow"]);
+  s = await call("source", "tinted", true);
+  assert(ids(s).includes("tinted/nord"));
+
+  // a moved version or commit offers an update and downloads nothing until asked
+  publish("t2", C(2));
+  asked.length = 0;
+  s = await call("sync");
+  assert.deepStrictEqual([src(s, "tinted").update, src(s, "noctalia").update, src(s, "claude").update], [true, true, false]);
+  assert.strictEqual(src(s, "tinted").installed, "t1");
+  assert.deepStrictEqual(asked, [INDEX]);
+  s = await call("update", "noctalia");
+  assert.deepStrictEqual([src(s, "noctalia").installed, src(s, "noctalia").update], [C(2), false]);
+  s = await call("update", "tinted");
+  assert.strictEqual(src(s, "tinted").installed, "t2");
+
+  // ---------- repos ----------
+  // base16 and base24, .yaml and .yml; a bad scheme is skipped
+  repo("a/schemes", C(3), [["base16/one.yaml", yaml("One", "#000000")], ["base24/two.yml", yaml("Two", "#111111")], ["base16/bad.yaml", "name: x\n"]]);
+  s = await call("addRepo", "https://github.com/a/schemes");
+  assert.deepStrictEqual(src(s, "schemes"), { id: "schemes", title: "a/schemes", on: true, installed: C(3), update: false, removable: true, url: "https://github.com/a/schemes", error: null });
+  assert(ids(s).includes("schemes/one") && ids(s).includes("schemes/two") && !ids(s).includes("schemes/bad"));
+  // Noctalia folders; the same repo name gets a suffix
+  repo("b/schemes", C(4), [["Alpenglow/Alpenglow.json", palette]]);
+  s = await call("addRepo", "https://github.com/b/schemes.git/");
+  assert(ids(s).includes("schemes-2/alpenglow") && ids(s).includes("schemes/one"));
+  // our index.json: hash-pinned bundles, no API call
+  const bundle = zip([["themes/mine/theme.json", "{}"]]);
+  const rawIndex = (b) => put("https://raw.githubusercontent.com/c/cat/HEAD/index.json", JSON.stringify({ version: 1, sources: [{ id: "x", version: "1", url: "https://x/" + sha(b), sha256: sha(b) }] }));
+  rawIndex(bundle);
+  put("https://x/" + sha(bundle), bundle);
+  asked.length = 0;
+  s = await call("addRepo", "https://github.com/c/cat");
+  assert(ids(s).includes("cat/mine") && !asked.some((u) => u.includes("api.github.com")));
+
+  // refusals say why and add nothing
+  const before = (await call("state")).sources.length;
+  for (const bad of ["https://gitlab.com/a/b", "http://github.com/a/b", "https://github.com/a", "https://github.com/a/..", "https://github.com/a/b/tree/x", "", 5])
+    await assert.rejects(async () => call("addRepo", bad), /GitHub repo link/);
+  await assert.rejects(async () => call("addRepo", "https://github.com/no/repo"), /private/);
+  repo("d/code", C(5), [["README.md", "hi"], ["index.json", '{"name":"not ours"}']]);
+  await assert.rejects(async () => call("addRepo", "https://github.com/d/code"), /no theme index, base16 schemes or Noctalia palettes/);
+  repo("d/broken", C(5), [["base16/bad.yaml", "name: x\n"]]);
+  await assert.rejects(async () => call("addRepo", "https://github.com/d/broken"), /no usable themes/);
+  await assert.rejects(async () => call("addRepo", "https://github.com/A/Schemes"), /already added/);
+  put("https://api.github.com/repos/d/limit/commits/HEAD", "", 403);
+  await assert.rejects(async () => call("addRepo", "https://github.com/d/limit"), /limiting/);
+  assert.strictEqual((await call("state")).sources.length, before);
+  assert(!on("code") && !on("broken"));
+
+  // repo updates: a new commit, or a new hash in its index
+  repo("a/schemes", C(6), [["base16/three.yaml", yaml("Three", "#000000")]]);
+  const bundle2 = zip([["themes/newer/theme.json", "{}"]]);
+  rawIndex(bundle2);
+  put("https://x/" + sha(bundle2), bundle2);
+  asked.length = 0;
+  s = await call("sync");
+  assert.deepStrictEqual([src(s, "schemes").update, src(s, "cat").update, src(s, "schemes-2").update], [true, true, false]);
+  assert(!asked.some((u) => u.includes("codeload") || u.startsWith("https://x/")));
+  s = await call("update", "schemes");
+  s = await call("update", "cat");
+  assert(ids(s).includes("schemes/three") && !ids(s).includes("schemes/one") && ids(s).includes("cat/newer"));
+  // rate limited: silent, what is installed keeps working
+  put("https://api.github.com/repos/a/schemes/commits/HEAD", "", 429);
+  put("https://api.github.com/repos/b/schemes/commits/HEAD", "", 403);
+  put(INDEX, "", 403);
+  s = await call("sync");
+  assert(s.sources.every((x) => x.error === null && !x.update));
+  assert(ids(s).includes("schemes/three") && ids(s).includes("tinted/nord"));
+
+  // removing the repo of the active theme keeps it applied, over a restart too
+  await call("apply", "schemes/three");
+  await call("favorite", "schemes/three", true);
+  s = await call("removeRepo", "schemes");
+  assert.deepStrictEqual([s.active, s.missing], ["schemes/three", ""]);
+  assert(!src(s, "schemes") && !ids(s).includes("schemes/three") && s.favorites.includes("schemes/three"));
+  boot2();
+  s = await call("state");
+  assert.deepStrictEqual([s.active, s.missing], ["schemes/three", ""]);
+  // another repo of that name does not take its folder; the same repo gets its id back
+  repo("e/schemes", C(7), [["base16/four.yaml", yaml("Four", "#000000")]]);
+  s = await call("addRepo", "https://github.com/e/schemes");
+  assert(ids(s).includes("schemes-3/four"));
+  repo("a/schemes", C(6), [["base16/three.yaml", yaml("Three", "#000000")]]);
+  s = await call("addRepo", "https://github.com/a/schemes");
+  assert(ids(s).includes("schemes/three"));
+  // once nothing holds it, a removed repo's folder goes
+  s = await call("removeRepo", "schemes");
+  await call("apply", "claude/gta-vi");
+  await call("apply", "");
+  await call("apply", "claude/gta-vi");
+  assert(!on("schemes"));
+  s = await call("removeRepo", "cat");
+  assert(!on("cat"));
+  await assert.rejects(async () => call("removeRepo", "claude"), /cannot be removed/);
+
+  // a hand-edited config cannot point a source outside the folder
+  fs.writeFileSync(path.join(dir, "cdx-themes.json"), JSON.stringify({ on: 3, repos: [{ id: "../x", title: "x", url: "https://github.com/a/b" }, null] }));
+  boot2();
+  s = await call("state");
+  assert.deepStrictEqual(s.sources.map((x) => x.id), ["claude", "tinted", "noctalia"]);
+  assert.strictEqual(src(s, "claude").on, true);
+  fs.rmSync(dir, { recursive: true, force: true });
+}

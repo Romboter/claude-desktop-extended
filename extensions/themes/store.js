@@ -11,7 +11,8 @@ const MAX_DEPTH = 8;
 const log = (msg) => console.log("[cdx themes] " + msg);
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 
-const defaults = () => ({ active: "", previous: "", favorites: [], backdrop: "", animations: true, frostPanel: false, frostField: false });
+const defaults = () => ({ active: "", previous: "", favorites: [], backdrop: "", animations: true, frostPanel: false, frostField: false,
+  on: { claude: true, tinted: false, noctalia: false }, repos: [] });
 
 function readConfig(file) {
   const cfg = defaults();
@@ -25,8 +26,11 @@ function readConfig(file) {
   }
   for (const [k, d] of Object.entries(cfg)) {
     const v = raw[k];
-    if (Array.isArray(d) ? Array.isArray(v) : typeof v === typeof d) cfg[k] = v;
+    if (isObj(d)) cfg[k] = { ...d, ...(isObj(v) ? v : {}) };
+    else if (Array.isArray(d) ? Array.isArray(v) : typeof v === typeof d) cfg[k] = v;
   }
+  // a repo's id names a folder, so it is checked like any other name
+  cfg.repos = cfg.repos.filter((r) => isObj(r) && typeof r.id === "string" && NAME_RE.test(r.id) && !(r.id in defaults().on) && typeof r.url === "string" && typeof r.title === "string");
   return cfg;
 }
 
@@ -81,6 +85,33 @@ function validate(theme) { // -> reason it is refused, or null
   return reason;
 }
 
+// A few-color mode is expanded when first read (it needs colors.ready()): that takes about 15 ms, and the
+// sources hold hundreds of themes. Its colors are checked now, so a bad theme is still skipped at load.
+const FEW = ["surface", "text", "accent", "pro", "danger", "success", "warning"];
+const unexpanded = new WeakMap(); // theme -> {light, dark} as written
+
+function lazy(theme) {
+  const given = {};
+  for (const m of ["light", "dark"]) {
+    const few = theme[m];
+    if (!colors.isFew(few)) continue;
+    for (const k of FEW) if (few[k] !== undefined && !/^#[0-9a-f]{6}$/i.test(few[k])) throw new Error(k + " is not a #rrggbb color");
+    given[m] = few;
+    let out;
+    Object.defineProperty(theme, m, { enumerable: true, get: () => out || (out = colors.expand(few)) });
+  }
+  if (given.light || given.dark) unexpanded.set(theme, given);
+}
+
+// The colors of a theme that needs no expanding to be listed: {light, dark}, else null.
+function fewColors(theme) {
+  const given = unexpanded.get(theme);
+  if (!given || theme.extends) return null;
+  const other = (m) => Object.getOwnPropertyDescriptor(theme, m)?.value;
+  if (other("light") || other("dark")) return null; // the other mode is a full variable map
+  return { light: given.light || given.dark, dark: given.dark || given.light };
+}
+
 function loadThemes(rootDir) { // rootDir/<source>/<name>/theme.json -> Map "source/name" -> theme
   const themes = new Map();
   const dirs = (d) => {
@@ -93,8 +124,7 @@ function loadThemes(rootDir) { // rootDir/<source>/<name>/theme.json -> Map "sou
       const theme = JSON.parse(fs.readFileSync(path.join(rootDir, source, name, "theme.json"), "utf8"));
       const reason = validate(theme);
       if (reason) throw new Error(reason);
-      // A few-color mode needs colors.ready() first. It throws on a color it can't use.
-      for (const m of ["light", "dark"]) if (colors.isFew(theme[m])) theme[m] = colors.expand(theme[m], m === "dark");
+      lazy(theme);
       themes.set(id, theme);
     } catch (e) { log("skipping theme " + id + ": " + e.message); }
   }
@@ -146,4 +176,4 @@ function effective(id, themes, seen) {
 
 const resolve = (id, themes) => (themes.has(id) ? effective(id, themes, new Set()) : null);
 
-module.exports = { readConfig, writeConfig, loadThemes, resolve, validate, variants };
+module.exports = { readConfig, writeConfig, loadThemes, resolve, validate, variants, fewColors };

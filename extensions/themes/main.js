@@ -8,17 +8,22 @@ const css = require("./css");
 const colors = require("./colors");
 const { createEngine } = require("./engine");
 
-const SOURCES = [{ id: "claude", title: "Claude Extended" }];
+const BUILTIN = [
+  { id: "claude", title: "Claude Extended", url: "" },
+  { id: "tinted", title: "tinted-theming", url: "https://github.com/tinted-theming/schemes" },
+  { id: "noctalia", title: "Noctalia", url: "https://github.com/noctalia-dev/community-palettes" },
+];
 // the fork quick picker's set: surface, text, accent, pro, danger, warning, success
 const SWATCHES = ["--bg-000", "--text-000", "--accent-brand", "--accent-pro-100", "--danger-100", "--warning-100", "--success-100"];
+const FEW_SWATCHES = ["surface", "text", "accent", "pro", "danger", "warning", "success"];
 const https = (u) => (typeof u === "string" && /^https:\/\//.test(u) ? u : "");
 
 function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { signal: AbortSignal.timeout(30000) })) {
   const cfgFile = path.join(electron.app.getPath("userData"), "cdx-themes.json");
   const root = api.dataDir();
   const cfg = store.readConfig(cfgFile);
-  const errors = {};
-  let themes = new Map(), pending = null;
+  const errors = {}, updates = {};
+  let themes = new Map(), pending = null, chain = Promise.resolve();
   // Few-color themes need the helper, an ES module, so the first load waits for it and so does every channel.
   const ready = colors.ready().then(() => { themes = store.loadThemes(root); });
   const after = (fn) => async (...args) => { await ready; return fn(...args); };
@@ -41,18 +46,31 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
     log: api.log,
   });
 
+  const list = () => [...BUILTIN, ...cfg.repos.map((r) => ({ ...r, removable: true }))];
+  const find = (id) => {
+    const s = list().find((x) => x.id === id);
+    if (!s) throw new Error("unknown source " + String(id));
+    return s;
+  };
+  const isOn = (id) => cfg.on[id] !== false;
+  const shown = (id) => { const source = id.split("/")[0]; return isOn(source) && list().some((s) => s.id === source) && !themes.get(id).hidden; };
+
   function entry(id) {
-    const t = store.resolve(id, themes), v = store.variants(t) || { light: {}, dark: {} };
+    // a plain few-color theme is listed from its own colors, without expanding it
+    const few = store.fewColors(themes.get(id));
+    const t = few ? themes.get(id) : store.resolve(id, themes);
+    const v = (!few && store.variants(t)) || { light: {}, dark: {} };
+    const swatches = (m) => (few ? FEW_SWATCHES.map((k) => few[m][k]) : SWATCHES.map((k) => css.hslHex(v[m][k]))).map((c) => c || "#3a3a46");
     let changelog = "";
     try { changelog = fs.readFileSync(path.join(root, ...id.split("/"), "CHANGELOG.md"), "utf8"); } catch {}
-    const backdrop = t.backdrop || (t.light && t.light.backdrop);
+    const backdrop = t.backdrop || (!few && t.light && t.light.backdrop);
     return {
       id,
       title: String(t.title || id.split("/")[1]),
       description: String(t.description || ""),
       tags: Array.isArray(t.tags) ? t.tags.map(String) : [],
-      light: SWATCHES.map((k) => css.hslHex(v.light[k]) || "#3a3a46"),
-      dark: SWATCHES.map((k) => css.hslHex(v.dark[k]) || "#3a3a46"),
+      light: swatches("light"),
+      dark: swatches("dark"),
       version: String(t.version || ""),
       author: String(t.author || ""),
       repository: https(t.repository),
@@ -68,33 +86,114 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
     missing: missing(),
     options: options(),
     favorites: cfg.favorites.slice(),
-    sources: SOURCES.map((s) => ({ id: s.id, title: s.title, installed: sources.installed(root, s.id), error: errors[s.id] || null })),
-    themes: [...themes.keys()].filter((id) => !themes.get(id).hidden).map(entry),
+    sources: list().map((s) => ({
+      id: s.id, title: s.title, on: isOn(s.id), installed: sources.installed(root, s.id),
+      update: isOn(s.id) && !!updates[s.id], removable: !!s.removable, url: s.url, error: errors[s.id] || null,
+    })),
+    themes: [...themes.keys()].filter(shown).map(entry),
     scenes: css.scenes(),
   });
 
-  // Downloads what is missing or out of date. A failed update check is silent when a copy is installed.
-  async function download() {
-    let index = null, offline = null;
-    try { index = await sources.fetchIndex(sources.INDEX_URL, fetchFn); } catch (e) { offline = e; }
-    for (const s of SOURCES) {
-      delete errors[s.id];
-      const have = sources.installed(root, s.id);
-      try {
-        if (offline) { if (!have) throw offline; continue; }
-        const src = index.sources.find((x) => x.id === s.id);
-        if (!src) throw new Error("the themes index has no source " + s.id);
-        if (src.version !== have) await sources.download(src, root, fetchFn);
-      } catch (e) {
-        errors[s.id] = String(e.message || e);
-        api.log("download of " + s.id + " failed:", errors[s.id]);
-      }
-    }
+  // ---------- sources ----------
+  // One source operation at a time: they share the folders and the config.
+  const queue = (fn) => { const p = chain.then(fn); chain = p.catch(() => {}); return p; };
+  const failed = (id, e) => { errors[id] = String(e.message || e); api.log("download of " + id + " failed:", errors[id]); };
+  function fromIndex(id, index) {
+    const src = index.sources.find((x) => x.id === id);
+    if (!src) throw new Error("the themes index has no source " + id);
+    return src;
+  }
+  async function reload() {
     themes = store.loadThemes(root);
     await engine.apply();
     return state();
   }
-  const sync = () => pending || (pending = download().finally(() => { pending = null; }));
+
+  // Downloads what is missing. Our own catalog updates itself; the others only say there is an update.
+  // A failed update check is silent when a copy is installed.
+  async function refresh(wanted) {
+    let index = null, offline = null;
+    if (wanted.some((s) => !s.removable)) try { index = await sources.fetchIndex(sources.INDEX_URL, fetchFn); } catch (e) { offline = e; }
+    for (const s of wanted) {
+      delete errors[s.id];
+      delete updates[s.id];
+      const have = sources.installed(root, s.id);
+      try {
+        if (s.removable) {
+          if (!have) await sources.installRepo(s, root, fetchFn);
+          else updates[s.id] = await sources.repoChanged(s, root, fetchFn).catch(() => false);
+          continue;
+        }
+        if (offline) { if (!have) throw offline; continue; }
+        if (have && !index.sources.some((x) => x.id === s.id)) continue;
+        const src = await fromIndex(s.id, index), latest = src.commit || src.version;
+        if (!have || (s.id === "claude" && latest !== have)) await sources.download(src, root, fetchFn);
+        else updates[s.id] = latest !== have;
+      } catch (e) { failed(s.id, e); }
+    }
+    return reload();
+  }
+  const sync = () => pending || (pending = queue(() => refresh(list().filter((s) => isOn(s.id)))).finally(() => { pending = null; }));
+
+  async function setSource(id, on) {
+    find(id);
+    cfg.on[id] = on === true;
+    save();
+    if (on !== true) { delete errors[id]; delete updates[id]; return state(); }
+    return queue(() => (sources.installed(root, id) ? state() : refresh([find(id)])));
+  }
+
+  const update = (id) => queue(async () => {
+    const s = find(id);
+    delete errors[id];
+    try {
+      if (s.removable) await sources.installRepo(s, root, fetchFn);
+      else await sources.download(await fromIndex(id, await sources.fetchIndex(sources.INDEX_URL, fetchFn)), root, fetchFn);
+      delete updates[id];
+    } catch (e) { failed(id, e); }
+    return reload();
+  });
+
+  const folders = () => { try { return fs.readdirSync(root).filter((n) => !n.startsWith(".")); } catch { return []; } };
+  // A removed repo's folder stays while the active or previous theme is in it.
+  function prune() {
+    for (const id of folders()) {
+      if (!sources.meta(root, id)?.url || cfg.repos.some((r) => r.id === id)) continue;
+      if ([cfg.active, cfg.previous].some((x) => x.startsWith(id + "/"))) continue;
+      fs.rmSync(path.join(root, id), { recursive: true, force: true });
+      for (const key of [...themes.keys()]) if (key.startsWith(id + "/")) themes.delete(key);
+    }
+  }
+
+  const addRepo = (link) => queue(async () => {
+    const { repo, name, url } = sources.parseRepo(link), same = (u) => String(u).toLowerCase() === url.toLowerCase();
+    if (cfg.repos.some((r) => same(r.url))) throw new Error("that repo is already added");
+    // a repo removed and added again takes its old folder back, so its favorites return
+    let id = folders().find((f) => same(sources.meta(root, f)?.url) && !cfg.repos.some((r) => r.id === f));
+    if (!id) {
+      const base = name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|-+$/g, "").slice(0, 60) || "repo";
+      const taken = new Set([...list().map((s) => s.id), ...folders()]);
+      id = base;
+      for (let n = 2; taken.has(id); n++) id = base + "-" + n;
+    }
+    const source = { id, title: repo, url };
+    await sources.installRepo(source, root, fetchFn); // a refusal adds nothing
+    cfg.repos = cfg.repos.concat(source);
+    cfg.on[id] = true;
+    save();
+    return reload();
+  });
+
+  const removeRepo = (id) => queue(async () => {
+    if (!cfg.repos.some((r) => r.id === id)) throw new Error("this source cannot be removed");
+    cfg.repos = cfg.repos.filter((r) => r.id !== id);
+    delete cfg.on[id];
+    delete errors[id];
+    delete updates[id];
+    save();
+    prune();
+    return reload();
+  });
 
   async function apply(id) {
     if (id !== "" && !themes.has(id)) throw new Error("unknown theme " + String(id));
@@ -103,6 +202,7 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
     cfg.active = id;
     save();
     closeBar(); // any apply ends a preview, and wins
+    prune();
     await engine.apply();
     return state();
   }
@@ -187,6 +287,10 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
   handle("preview", (c, id, mode, from) => startPreview(c.sender, id, mode, from));
   handle("state", () => state());
   handle("sync", () => sync());
+  handle("source", (_c, id, on) => setSource(id, on));
+  handle("addRepo", (_c, url) => addRepo(url));
+  handle("removeRepo", (_c, id) => removeRepo(id));
+  handle("update", (_c, id) => update(id));
   handle("apply", (_c, id) => apply(id));
   handle("back", () => apply(cfg.previous));
   handle("favorite", (_c, id, on) => {

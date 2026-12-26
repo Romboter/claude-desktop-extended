@@ -5,7 +5,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cdx-th-")), f = path.join(tmp
 const logs = [], log = console.log; console.log = (...a) => logs.push(a.join(" "));
 
 // config
-const DEF = { active: "", previous: "", favorites: [], backdrop: "", animations: true, frostPanel: false, frostField: false };
+const DEF = { active: "", previous: "", favorites: [], backdrop: "", animations: true, frostPanel: false, frostField: false,
+  on: { claude: true, tinted: false, noctalia: false }, repos: [] };
 assert.deepStrictEqual(store.readConfig(f), DEF);
 assert.strictEqual(logs.length, 0, "a missing file is silent");
 store.writeConfig(f, { ...DEF, active: "claude/a", favorites: ["claude/b"] });
