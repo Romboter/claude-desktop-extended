@@ -16,6 +16,13 @@ const unzipCommand = (zip, dest) => (process.platform === "win32"
   ? [path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe"), ["-xf", zip, "-C", dest]]
   : ["unzip", ["-qo", zip, "-d", dest]]);
 
+// bsdtar refuses a ".." entry. Linux's unzip drops the ".." and carries on, so list the names and refuse it there too.
+function unzip(zip, dest) {
+  const run = (cmd, args) => cp.execFileSync(cmd, args, { stdio: "pipe", timeout: 30000 });
+  if (process.platform !== "win32" && /(^|[\/\\])\.\.([\/\\]|$)/m.test(String(run("unzip", ["-Z1", zip])))) throw new Error('zip contains a ".." path');
+  run(...unzipCommand(zip, dest));
+}
+
 function resolve(input) { // -> {url} | {file}
   const s = String(input || "").trim();
   let m = s.match(/^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);
@@ -78,7 +85,7 @@ async function stage(input, stagingRoot, fetchFn, expectedSha) { // expectedSha:
   try {
     const zip = path.join(dir, "src.zip");
     fs.writeFileSync(zip, buf);
-    try { cp.execFileSync(...unzipCommand(zip, x), { stdio: "pipe", timeout: 30000 }); }
+    try { unzip(zip, x); }
     catch (e) { throw new Error("could not unpack the zip: " + String(e.stderr || e.message).slice(0, 200)); }
     inspectTree(x);
     const root = findRoot(x);
@@ -115,4 +122,4 @@ function commit(stagingRoot, id, userRoot) { // -> {name, replaced}
   return { name: meta.name, replaced };
 }
 
-module.exports = { resolve, stage, commit, discard, inspectTree, unzipCommand };
+module.exports = { resolve, stage, commit, discard, inspectTree, unzip };
