@@ -5,7 +5,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cdx-th-")), f = path.join(tmp
 const logs = [], log = console.log; console.log = (...a) => logs.push(a.join(" "));
 
 // config
-const DEF = { active: "", previous: "", favorites: [], backdrop: "", animations: true, frostPanel: false, frostField: false,
+const DEF = { active: "", previous: "", favorites: [], backdrop: "", animations: true, frostPanel: false, frostField: false, cssApproved: {}, cssDeclined: {},
   on: { claude: true, tinted: false, noctalia: false }, repos: [] };
 assert.deepStrictEqual(store.readConfig(f), DEF);
 assert.strictEqual(logs.length, 0, "a missing file is silent");
@@ -56,6 +56,12 @@ for (const bad of [
   null, [],
 ]) assert(store.validate(bad), JSON.stringify(bad));
 assert.strictEqual(store.validate({ light: {}, customCss: "a{color:red}" }), null);
+// a color or font is pasted into the stylesheet, so it cannot carry rules past the custom CSS question
+for (const bad of [
+  { light: { "--bg-000": "0 0% 0%} body{display:none" } }, { dark: { "--a:0}body{display:none}": "0" } },
+  { "--bg-000": "red; --x: 1" }, { chatFont: "serif}*{display:none" }, { light: { chatFont: "x;y" } }, { dark: { "--bg-000": "0 /* " } },
+]) assert(store.validate(bad), JSON.stringify(bad));
+assert.strictEqual(store.validate({ chatFont: "'Fira Code', monospace", light: { "--bg-000": "0 0% 0% !important", "--x": "color-mix(in srgb, red 5%, blue)" } }), null);
 assert.strictEqual(store.validate({
   info: "https://example.com", description: "uses @import",
   customCss: `a{mask:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>");filter:url(#f)}`,

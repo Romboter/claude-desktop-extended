@@ -7,5 +7,6 @@ contextBridge.exposeInMainWorld("cdxThemes", {
   state: () => call("state"),
   sync: () => call("sync"),
   apply: (id) => call("apply", String(id)),
+  approveCss: (id, yes, css) => call("approveCss", { id: String(id), yes: yes === true, css: String(css) }),
   close: () => call("close"),
 });

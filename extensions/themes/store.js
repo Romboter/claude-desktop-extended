@@ -12,7 +12,7 @@ const log = (msg) => console.log("[cdx themes] " + msg);
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 
 const defaults = () => ({ active: "", previous: "", favorites: [], backdrop: "", animations: true, frostPanel: false, frostField: false,
-  on: { claude: true, tinted: false, noctalia: false }, repos: [] });
+  cssApproved: {}, cssDeclined: {}, on: { claude: true, tinted: false, noctalia: false }, repos: [] });
 
 function readConfig(file) {
   const cfg = defaults();
@@ -76,7 +76,10 @@ function validate(theme) { // -> reason it is refused, or null
   (function walk(v, key, depth) {
     if (reason) return;
     if (depth > 8) { reason = "nested too deeply"; return; }
+    // a color and a font are pasted into the stylesheet as they are: they must not end their declaration
+    if (key.startsWith("--") && !/^--[\w-]+$/.test(key)) { reason = "a bad variable name"; return; }
     if (typeof v === "string") {
+      if ((key.startsWith("--") || key === "chatFont") && /[{};]|\/\*/.test(v)) { reason = key + " is more than one value"; return; }
       const p = /svg$/i.test(key) || v.includes("<") && !/css$/i.test(key) ? markupProblem(v) : cssProblem(v);
       if (p) reason = key + " has " + p;
     } else if (Array.isArray(v)) v.forEach((x) => walk(x, key, depth + 1));

@@ -2,6 +2,7 @@
 // Wires the store, the download and the engine, and answers the Themes page and the quick picker.
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
 const store = require("./store");
 const sources = require("./sources");
 const css = require("./css");
@@ -42,7 +43,7 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
     build: css.build,
     getTheme: () => { const id = preview ? preview.id : cfg.active; return id ? store.resolve(id, themes) : null; },
     getForced: () => (preview ? preview.mode : null),
-    getOptions: () => Object.assign(options(), { animations: cfg.animations && !reducedMotion() }),
+    getOptions: () => Object.assign(options(), { animations: cfg.animations && !reducedMotion(), customCss: !question() && cssAllowed(preview ? preview.id : cfg.active) }),
     log: api.log,
   });
 
@@ -80,6 +81,36 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
     };
   }
 
+  // ---------- custom CSS from outside ----------
+  // CSS can hide or disguise parts of the app, permission prompts included, so CSS from anything but our own
+  // sources applies only once the user has said yes to exactly that text.
+  let asking = ""; // the theme an apply is waiting on
+  const sha = (text) => crypto.createHash("sha256").update(text).digest("hex");
+  function outsideCss(id) {
+    if (!id || !themes.has(id) || BUILTIN.some((b) => b.id === id.split("/")[0])) return "";
+    return css.customCss(store.resolve(id, themes));
+  }
+  const cssAllowed = (id) => { const text = outsideCss(id); return !text || cfg.cssApproved[id] === sha(text); };
+  const unanswered = (id) => { const text = outsideCss(id); return !!text && ![cfg.cssApproved[id], cfg.cssDeclined[id]].includes(sha(text)); };
+  // The applied theme asks by itself when an update changes its CSS.
+  const question = () => (unanswered(asking) ? asking : unanswered(cfg.active) ? cfg.active : "");
+  function ask() {
+    const id = question();
+    if (!id) return {};
+    return { ask: { id, title: String(store.resolve(id, themes).title || id.split("/")[1]), css: outsideCss(id) } };
+  }
+  // seen is the text the answer is about: it counts for nothing else
+  async function approveCss(id, yes, seen) {
+    if (!id || id !== question()) throw new Error("there is no question about that theme");
+    const text = outsideCss(id);
+    if (seen !== text) return state(); // the CSS changed since it was shown: ask again
+    const hash = sha(text);
+    const [to, from] = yes ? [cfg.cssApproved, cfg.cssDeclined] : [cfg.cssDeclined, cfg.cssApproved];
+    to[id] = hash;
+    delete from[id];
+    return apply(id); // saves
+  }
+
   const state = () => ({
     active: missing() ? "" : cfg.active,
     previous: cfg.previous,
@@ -92,6 +123,7 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
     })),
     themes: [...themes.keys()].filter(shown).map(entry),
     scenes: css.scenes(),
+    ...ask(),
   });
 
   // ---------- sources ----------
@@ -197,6 +229,13 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
 
   async function apply(id) {
     if (id !== "" && !themes.has(id)) throw new Error("unknown theme " + String(id));
+    if (unanswered(id)) { // ask first; nothing is applied
+      asking = id;
+      if (preview) await cancel(); // the question is on the Themes page, behind the preview
+      else await engine.apply();
+      return state();
+    }
+    asking = "";
     const was = missing() ? "" : cfg.active;
     if (id !== was) cfg.previous = was;
     cfg.active = id;
@@ -292,6 +331,7 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
   handle("removeRepo", (_c, id) => removeRepo(id));
   handle("update", (_c, id) => update(id));
   handle("apply", (_c, id) => apply(id));
+  handle("approveCss", (_c, id, yes, seen) => approveCss(id, yes === true, seen));
   handle("back", () => apply(cfg.previous));
   handle("favorite", (_c, id, on) => {
     const rest = cfg.favorites.filter((x) => x !== id);
@@ -327,6 +367,7 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
       on("state", after(state));
       on("sync", after(sync));
       on("apply", after(apply));
+      on("approveCss", after((a) => approveCss(a && a.id, !!a && a.yes === true, a && a.css)));
       on("close", () => picker.close());
     }
     // Its own session: the app blocks file: pages in the default one.
@@ -338,7 +379,10 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
       webPreferences: { preload: path.join(__dirname, "picker-preload.js"), partition: "cdx-themes-picker", contextIsolation: true, nodeIntegration: false, sandbox: true },
     });
     picker.setMenuBarVisibility(false);
-    picker.on("closed", () => { picker = null; });
+    picker.on("closed", () => {
+      picker = null;
+      if (asking) { asking = ""; engine.apply().catch((e) => api.log(e.message)); } // closed without an answer
+    });
     picker.loadFile(path.join(__dirname, "picker.html")).catch((e) => api.log("the quick picker did not load:", e.message));
   }
 

@@ -14,6 +14,8 @@ if(typeof v==="string")return v;
 if(Array.isArray(v))return v.filter(function(x){return typeof x==="string"}).join("\n");
 return "";
 }
+// The custom CSS a resolved theme would apply.
+function __cdb_customCss(t){var v=__cdb_variants(t);return v?__cdb_toCss(t.customCss)||__cdb_toCss(v.light&&v.light.customCss):""}
 function __cdb_isVarMap(o){
 if(!o||typeof o!=="object")return false;
 for(var k in o){if(k.indexOf("--")===0)return true}
@@ -222,8 +224,8 @@ css+=":root{--theme-font-override:1}";
 fontFlag=true;
 }
 // customCss: top-level and per-theme (string or array). Supported as before.
-var themeExtra=__cdb_toCss(theme.customCss)||__cdb_toCss(v.light&&v.light.customCss);
-if(themeExtra)css+="\n"+themeExtra;
+var themeExtra=__cdb_customCss(theme);
+if(themeExtra&&!(cfg&&cfg.noCustomCss))css+="\n"+themeExtra;
 // Spinner spec: the active theme's `spinner` object (per-theme or flat-shared).
 var spinnerJson="null",spec=(theme&&theme.spinner)||(v.light&&v.light.spinner)||null;
 if(spec){try{spinnerJson=JSON.stringify(spec)}catch(e){spinnerJson="null"}}
@@ -275,7 +277,7 @@ const oneMode = new Map(globalThis.__cdbBackdropScenes.list().map((s) => globalT
 function build(theme, opts) {
   __cdb_dark = !!opts.dark;
   const out = __cdb_buildCss({ activeBackdrop: opts.backdrop || "",
-    transparentChatComposer: !!(opts.frostPanel || opts.frostField), frostedReplyField: !!opts.frostField }, theme);
+    noCustomCss: opts.customCss === false, transparentChatComposer: !!(opts.frostPanel || opts.frostField), frostedReplyField: !!opts.frostField }, theme);
   if (!out) return null;
   let spinner = JSON.parse(out.spinnerJson);
   if (spinner && opts.animations === false) { spinner = { ...spinner }; delete spinner.animation; delete spinner.paths2; }
@@ -289,4 +291,4 @@ function build(theme, opts) {
 
 const scenes = () => globalThis.__cdbBackdropScenes.list().map((s) => ({ id: s.id, title: s.title }));
 
-module.exports = { build, scenes, hslHex: __cdb_hslHex };
+module.exports = { build, scenes, customCss: __cdb_customCss, hslHex: __cdb_hslHex };

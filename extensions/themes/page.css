@@ -37,6 +37,7 @@ a.cdx-logo { text-decoration: none; box-sizing: border-box; } /* buttons are bor
 .cdx-mock figcaption { text-align: center; margin-top: 4px; }
 .cdx-trow { content-visibility: auto; contain-intrinsic-size: auto 52px; } /* hundreds of themes: paint only what shows */
 .cdx-lgroup { padding: 8px 14px 4px; font-size: 12px; font-weight: 600; color: var(--x-muted); border-top: 1px solid var(--x-border); }
+.cdx-css { max-height: 50vh; overflow: auto; margin: 14px 0; padding: 12px; border: 1px solid var(--x-border); border-radius: 8px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .cdx-srcrows { margin-top: 12px; }
 a.cdx-ldesc { display: block; }
 .cdx-toast-act { margin-left: 10px; font-weight: 600; }

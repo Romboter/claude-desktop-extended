@@ -28,6 +28,8 @@
   .strip i { width: 8px; height: 8px; border-radius: 50%; }
   #note { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; color: #9a9aa5; }
   #note button { padding: 4px 12px; }
+  #ask pre { max-height: 50vh; overflow: auto; padding: 12px; border: 1px solid #2c2c35; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #ask button { padding: 6px 14px; margin-right: 8px; }
   footer { padding: 10px 20px; border-top: 1px solid #2c2c35; color: #75757f; font-size: 12px; }
 </style>
 </head>
@@ -35,6 +37,7 @@
 <header><input id="search" type="search" placeholder="Search themes" aria-label="Search themes" autocomplete="off" spellcheck="false"></header>
 <main>
   <p id="note" role="status" hidden><span></span><button type="button" hidden>Retry</button></p>
+  <div id="ask" hidden><strong></strong><p>This theme comes from a repo you added. Its CSS can hide or disguise parts of Claude, permission prompts included.</p><pre tabindex="0"></pre><button type="button">Apply without CSS</button><button type="button">Allow CSS</button></div>
   <div id="grid"></div>
 </main>
 <footer>Enter applies &middot; Esc or Ctrl+Shift+T closes</footer>
@@ -48,6 +51,7 @@
   var api = window.cdxThemes, state = null, syncing = false, failed = "";
   var search = document.getElementById("search"), grid = document.getElementById("grid"), note = document.getElementById("note");
   var say = note.firstElementChild, retry = note.lastElementChild;
+  var ask = document.getElementById("ask"), answers = ask.querySelectorAll("button");
 
   function el(tag, cls, text) { var n = document.createElement(tag); n.className = cls; if (text != null) n.textContent = text; return n; }
   var sourceOf = function (t) { return t.id.split("/")[0]; };
@@ -98,6 +102,13 @@
     say.textContent = text;
     note.hidden = !text;
     retry.hidden = !(broken && !syncing);
+    var q_ = state && state.ask, was = !ask.hidden;
+    ask.hidden = !q_; grid.hidden = !!q_; search.disabled = !!q_;
+    if (q_) {
+      ask.querySelector("strong").textContent = "Allow custom CSS from " + q_.title + "?";
+      ask.querySelector("pre").textContent = q_.css;
+      if (!was) answers[0].focus();
+    } else if (was) search.focus();
     if (at != null) cards().forEach(function (c) { if (c.dataset.id === at) c.focus(); });
   }
   function take(s) { state = s; failed = ""; draw(); }
@@ -106,6 +117,11 @@
     api.sync().then(function (s) { syncing = false; take(s); }, function (e) { syncing = false; failed = String(e.message || e); draw(); });
   }
 
+  [false, true].forEach(function (yes, i) {
+    answers[i].addEventListener("click", function () {
+      api.approveCss(state.ask.id, yes, state.ask.css).then(take, function (e) { failed = String(e.message || e); draw(); });
+    });
+  });
   search.addEventListener("input", draw);
   retry.addEventListener("click", sync);
   document.addEventListener("keydown", function (e) {

@@ -407,6 +407,22 @@
       form.appendChild(input); form.appendChild(go);
       panel.appendChild(form);
     }
+    // CSS from an added repo can hide parts of the app, so it is shown and asked about before it applies
+    function askView(q) {
+      panel.appendChild(el("h1", "", "Allow custom CSS from " + q.title + "?"));
+      panel.appendChild(el("div", "cdx-desc", "This theme comes from a repo you added. Its CSS can hide or disguise parts of Claude, permission prompts included."));
+      var code = el("pre", "cdx-css", q.css);
+      code.tabIndex = 0;
+      panel.appendChild(code);
+      var acts = el("div", "cdx-macts");
+      var answer = function (yes) { send(["approveCss", q.id, yes, q.css], function () { if (state.active === q.id && !state.ask) toast(q.title + " applied.", false, { label: "Back to previous theme", fn: function () { send(["back"]); } }); }); };
+      var no = button("cdx-btn cdx-primary", "Apply without CSS", function () { answer(false); });
+      acts.appendChild(no);
+      acts.appendChild(button("cdx-btn", "Allow CSS", function () { answer(true); }));
+      if (state.active !== q.id) acts.appendChild(button("cdx-btn", "Cancel", function () { send(["apply", state.active]); }));
+      panel.appendChild(acts);
+      no.focus({ preventScroll: true });
+    }
     function draw() {
       if (!panel.isConnected) return;
       var scroll = panel.scrollTop;
@@ -417,6 +433,7 @@
         else panel.appendChild(el("div", "cdx-empty", "Loading..."));
         return;
       }
+      if (state.ask) return askView(state.ask);
       var cur = detail && byId(detail);
       if (cur) detailView(cur); else if (options) optionsView(); else if (sources) sourcesView(); else listView();
       panel.scrollTop = scroll;

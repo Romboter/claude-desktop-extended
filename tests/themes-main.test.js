@@ -258,9 +258,111 @@ const saved = () => JSON.parse(fs.readFileSync(cfgFile, "utf8"));
   assert.deepStrictEqual([s.previous, s.missing], ["", ""]);
 
   await sourceKinds();
+  await approval();
   fs.rmSync(userData, { recursive: true, force: true });
   console.log("themes main ok");
 })().catch((e) => { console.error(e); process.exit(1); });
+
+// ---------- custom CSS from an added repo ----------
+async function approval() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cdx-themes-css-"));
+  const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
+  const theme = (rule, extra) => JSON.stringify({ dark: { "--bg-000": "0 0% 5%", "--bg-100": "0 0% 8%" }, customCss: rule, ...extra });
+  const web = new Map();
+  const INDEX = require("../extensions/themes/sources").INDEX_URL;
+  const listing = (id, buf) => { web.set("https://x/" + sha(buf), buf); return { id, version: sha(buf), url: "https://x/" + sha(buf), sha256: sha(buf) }; };
+  web.set(INDEX, JSON.stringify({ version: 1, sources: [listing("claude", zip([["themes/ours/theme.json", theme(".ours{}")]]))] }));
+  const publish = (rule) => web.set("https://raw.githubusercontent.com/c/cat/HEAD/index.json", JSON.stringify({ version: 1, sources: [listing("x", zip([
+    ["themes/evil/theme.json", theme(rule, { title: "Evil" })], ["themes/other/theme.json", theme(".other{}")], ["themes/plain/theme.json", theme("")],
+  ]))] }));
+  publish(".v1{}");
+  const fetchFn = async (u) => new Response(web.get(u) || "", { status: web.has(u) ? 200 : 404 });
+
+  const live = new Map(); let n = 0;
+  const page = Object.assign(new EventEmitter(), { getURL: () => "https://claude.ai/new", getType: () => "window", isDestroyed: () => false,
+    insertCSS: async (c) => { live.set("k" + ++n, c); return "k" + n; }, removeInsertedCSS: async (k) => { live.delete(k); }, executeJavaScript: async () => {} });
+  const shown = () => [...live.values()].join("");
+  const views = [];
+  const win = Object.assign(new EventEmitter(), { isDestroyed: () => false, getContentBounds: () => ({ x: 0, y: 0, width: 1200, height: 800 }),
+    contentView: { addChildView: (v) => views.push(v), removeChildView: (v) => views.splice(views.indexOf(v), 1) } });
+  class View { constructor() { this.webContents = Object.assign(new EventEmitter(), { loadFile: async () => {}, close() {} }); } setBounds() {} setBackgroundColor() {} }
+  const ipc = {}, channels = {};
+  const electron = {
+    app: Object.assign(new EventEmitter(), { getPath: () => dir }),
+    nativeTheme: Object.assign(new EventEmitter(), { shouldUseDarkColors: true }),
+    systemPreferences: { getAnimationSettings: () => ({ prefersReducedMotion: false }) },
+    webContents: { getAllWebContents: () => [page] },
+    BrowserWindow: { fromWebContents: () => null }, BaseWindow: { getFocusedWindow: () => win }, WebContentsView: View,
+    ipcMain: { handle: (c, f) => (ipc[c] = f) },
+    session: { fromPartition: () => ({ setPermissionRequestHandler() {}, setPermissionCheckHandler() {} }) },
+  };
+  main.start({ handle: (c, f) => (channels[c] = (...a) => f({ sender: page }, ...a)), log() {}, dataDir: () => path.join(dir, "data") }, electron, fetchFn);
+  const call = async (c, ...a) => { const s = await channels[c](...a); await tick(); return s; };
+  const saved = () => JSON.parse(fs.readFileSync(path.join(dir, "cdx-themes.json"), "utf8"));
+
+  await call("sync");
+  let s = await call("apply", "claude/ours"); // our own sources never ask
+  assert(!("ask" in s) && shown().includes(".ours{}"));
+  await call("addRepo", "https://github.com/c/cat");
+  s = await call("apply", "cat/plain"); // no CSS, nothing to ask
+  assert(!("ask" in s) && s.active === "cat/plain");
+  await call("apply", "claude/ours");
+
+  // asks, applies nothing, and the active theme's CSS is off meanwhile
+  s = await call("apply", "cat/evil");
+  assert.deepStrictEqual(s.ask, { id: "cat/evil", title: "Evil", css: ".v1{}" });
+  assert.strictEqual(s.active, "claude/ours");
+  assert(shown().includes("--bg-000") && !shown().includes(".ours{}") && !shown().includes(".v1{}"));
+  await assert.rejects(async () => channels.approveCss("cat/other", true, ".other{}"), /no question/);
+  s = await call("apply", "claude/ours"); // backing out
+  assert(!("ask" in s) && shown().includes(".ours{}"));
+
+  s = await call("apply", "cat/evil");
+  s = await call("approveCss", "cat/evil", true, s.ask.css);
+  assert(!("ask" in s) && s.active === "cat/evil" && s.previous === "claude/ours" && shown().includes(".v1{}"));
+  assert.strictEqual(saved().cssApproved["cat/evil"], sha(".v1{}"));
+  await call("apply", "claude/ours");
+  s = await call("apply", "cat/evil"); // asked once
+  assert(!("ask" in s) && shown().includes(".v1{}"));
+
+  // an update changes the CSS of the applied theme: it goes off and is asked again
+  publish(".v2{}");
+  s = await call("update", "cat");
+  assert.deepStrictEqual([s.ask.id, s.ask.css, s.active], ["cat/evil", ".v2{}", "cat/evil"]);
+  assert(!shown().includes(".v2{}") && !shown().includes(".v1{}"));
+  // the answer counts only for the CSS that was shown
+  s = await call("approveCss", "cat/evil", true, ".v1{}");
+  assert.strictEqual(s.ask.css, ".v2{}");
+  assert(!shown().includes(".v2{}"));
+  s = await call("approveCss", "cat/evil", true, s.ask.css);
+  assert(shown().includes(".v2{}"));
+
+  // no applies the theme without its CSS, and is remembered
+  await call("apply", "claude/ours");
+  s = await call("apply", "cat/other");
+  s = await call("approveCss", "cat/other", false, ".other{}");
+  assert(!("ask" in s) && s.active === "cat/other" && shown().includes("--bg-000") && !shown().includes(".other{}"));
+  await call("apply", "claude/ours");
+  s = await call("apply", "cat/other");
+  assert(!("ask" in s) && s.active === "cat/other" && !shown().includes(".other{}"));
+
+  // preview of an unapproved theme runs without its CSS and asks nothing; the bar's Apply asks
+  publish(".v4{}");
+  await call("apply", "claude/ours");
+  await call("update", "cat");
+  await call("preview", "cat/evil", "dark");
+  assert(!("ask" in (await call("state"))) && shown().includes("--bg-000") && !shown().includes(".v4{}"));
+  await ipc["cdx-themes-bar:apply"]({ sender: views[0].webContents });
+  s = await call("state");
+  assert.deepStrictEqual([s.ask.id, s.active, views.length], ["cat/evil", "claude/ours", 0]);
+  await call("apply", "claude/ours");
+
+  // a removed repo's applied theme is still not trusted
+  await call("apply", "cat/other");
+  s = await call("removeRepo", "cat");
+  assert(s.active === "cat/other" && !("ask" in s) && !shown().includes(".other{}"));
+  fs.rmSync(dir, { recursive: true, force: true });
+}
 
 // ---------- source kinds, switches and updates ----------
 async function sourceKinds() {

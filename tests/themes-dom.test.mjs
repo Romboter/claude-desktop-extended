@@ -230,6 +230,22 @@ const DRIVER = String.raw`
     q = $("input.cdx-search"); q.value = "theme 69"; q.dispatchEvent(new Event("input")); q.value = ""; q.dispatchEvent(new Event("input"));
     ok($$(".cdx-trow").length === 701 && getComputedStyle($$(".cdx-trow")[500]).contentVisibility === "auto", "700 themes are listed, off-screen rows are not painted");
 
+    // ---------- the custom CSS question ----------
+    var ask = { id: "schemes/evil", title: "Evil", css: "body{display:none} /* <img src=x> */" };
+    S.themes = [th("claude/gruvbox", "Gruvbox"), th("schemes/evil", "Evil")]; S.active = "claude/gruvbox"; S.ask = ask;
+    await open();
+    ok($(".cdx-css").textContent === ask.css && !$(".cdx-css img") && !$(".cdx-trow") && /Evil/.test($("h1").textContent), "the question shows the CSS as text, in place of the list");
+    ok(document.activeElement && document.activeElement.textContent === "Apply without CSS", "with the safe answer focused: " + (document.activeElement || {}).textContent);
+    calls.length = 0; btn("Allow CSS").click(); await sleep(150);
+    ok(called("approveCss", "schemes/evil", true, ask.css) && !$(".cdx-css"), "Allow approves it");
+    S.ask = ask; await open(); calls.length = 0; btn("Apply without CSS").click(); await sleep(150);
+    ok(called("approveCss", "schemes/evil", false), "the other answer declines");
+    S.ask = ask; S.active = "claude/gruvbox"; await open(); calls.length = 0; btn("Cancel").click(); await sleep(150);
+    ok(called("apply", "claude/gruvbox"), "Cancel keeps the theme there was");
+    S.ask = ask; S.active = "schemes/evil"; await open();
+    ok(!btn("Cancel"), "no Cancel when the applied theme is the one asking");
+    delete S.ask;
+
     document.querySelectorAll(".cdbx-item button")[0].click(); await sleep(300);
     item.click(); await sleep(100);
     document.querySelectorAll(".cdbx-item button")[0].click(); await sleep(400);
@@ -258,6 +274,7 @@ window.cdx = { invoke: function (ext, ch) {
   var a = [].slice.call(arguments, 2), s = window.__state;
   if (ext !== "themes") return Promise.resolve(ch === "list" ? { extensions: [] } : ch === "catalog" ? [] : {});
   window.__calls.push([ch].concat(a));
+  if (ch === "approveCss") delete s.ask;
   if (ch === "apply") { s.previous = s.active; s.active = a[0]; }
   if (ch === "back") { var p = s.previous; s.previous = s.active; s.active = p; }
   if (ch === "favorite") s.favorites = a[1] ? s.favorites.concat(a[0]) : s.favorites.filter(function (x) { return x !== a[0]; });
@@ -283,7 +300,7 @@ const dir = arg("--shot") || mkdtempSync(join(tmpdir(), "cdx-themes-"));
 const chrome = (name, html, flags) => {
   const file = join(dir, name + ".html");
   writeFileSync(file, html, "utf8");
-  return execFileSync(CHROME, ["--headless", "--disable-gpu", "--no-sandbox", "--window-size=1000,700", "--virtual-time-budget=10000", ...flags, "file:///" + file.replace(/\\/g, "/")],
+  return execFileSync(CHROME, ["--headless", "--disable-gpu", "--no-sandbox", "--window-size=1000,700", "--virtual-time-budget=60000", ...flags, "file:///" + file.replace(/\\/g, "/")],
     { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
 };
 
@@ -324,6 +341,10 @@ if (!m) { console.error("no result: the page script or driver threw"); process.e
 const lines = m[1].split(/\r?\n/).filter(Boolean);
 lines.push((pickOk ? "PASS " : "FAIL ") + "quick picker swatches have the line and five dots: " + (pick && pick[0]));
 lines.push(...pickerLines);
+lines.push(...picker2({ active: "", missing: "", sources: [], themes: [pt("schemes/evil", "Evil")], ask: { id: "schemes/evil", title: "Evil", css: "a{}<img src=x>" } },
+  "var q=document.getElementById('ask');ok(!q.hidden&&document.getElementById('grid').hidden&&document.querySelector('#ask pre').textContent==='a{}<img src=x>'&&!q.querySelector('img'),'the picker asks, CSS as text');" +
+  "ok(document.activeElement.textContent==='Apply without CSS','safe answer focused');window.cdxThemes.approveCss=function(i,y,c){window.__calls.push(['approveCss',i,y,c]);delete window.__s.ask;return window.cdxThemes.state()};" +
+  "document.activeElement.click();await new Promise(function(r){setTimeout(r,100)});ok(JSON.stringify(window.__calls)==='[[\"approveCss\",\"schemes/evil\",false,\"a{}<img src=x>\"]]'&&q.hidden&&!document.getElementById('grid').hidden,'and answers: '+JSON.stringify(window.__calls));", "picker-ask"));
 const bad = lines.filter((l) => l.startsWith("FAIL"));
 console.log("[themes] " + (lines.length - bad.length) + "/" + lines.length + (bad.length ? "\n" + bad.join("\n") : ""));
 process.exit(bad.length ? 1 : 0);
