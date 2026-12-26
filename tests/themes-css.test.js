@@ -1,0 +1,74 @@
+"use strict";
+// css.js builds the same stylesheet as the fork (golden files made from the fork's own functions).
+const assert = require("node:assert"), fs = require("fs"), path = require("path");
+const css = require("../extensions/themes/css");
+const dir = path.join(__dirname, "fixtures", "themes");
+const read = (f) => fs.readFileSync(path.join(dir, f), "utf8");
+const load = (n) => JSON.parse(read(n + ".json"));
+const on = { dark: false, animations: true };
+
+for (const n of ["gta-vi", "catppuccin-mocha"]) {
+  const out = css.build(load(n), on);
+  assert.strictEqual(out.css, read(n + ".css"), n);
+  assert.strictEqual(css.build(load(n), { ...on, dark: true }).css, read(n + ".dark.css"), n + " dark");
+  assert.match(out.chrome.light, /^#[0-9a-f]{6}$/);
+  assert.match(out.chrome.dark, /^#[0-9a-f]{6}$/);
+  assert.match(out.chrome.darkText, /^#[0-9a-f]{6}$/);
+}
+
+const gta = load("gta-vi");
+assert(!/animation:none!important\}\[/.test(css.build(gta, on).css));
+const still = css.build(gta, { ...on, animations: false });
+assert.match(still.css, /\[data-engine-backdrop\] \*\{animation:none!important\}/);
+assert.strictEqual(still.spinner.animation, undefined);
+assert.strictEqual(still.spinner.paths2, undefined);
+assert.strictEqual(gta.spinner.animation, "flip", "the theme itself is untouched");
+
+assert.strictEqual(css.build(gta, on).backdrop.id, "gta-vi");
+assert.strictEqual(css.build(gta, { ...on, backdrop: "off" }).backdrop, null);
+assert.strictEqual(css.build(gta, { ...on, dark: true, backdrop: "aurora" }).backdrop.id, "aurora");
+assert.strictEqual(css.build(gta, { ...on, backdrop: "no-such-scene" }).backdrop.id, "gta-vi");
+
+const frost = (o) => css.build(gta, { ...on, ...o }).css;
+assert(!frost({}).includes("ChatComposerChin]{background:transparent!important;box-shadow:none!important}.dframe-root [data-chat-input-container] [data-cds=ChatComposer]{"));
+assert.match(frost({ frostPanel: true }), /border-radius:var\(--cds-radius-composer/);
+assert.doesNotMatch(frost({ frostField: true }), /border-radius:var\(--cds-radius-composer/);
+assert.match(frost({ frostField: true }), /saturate\(1\.2\)!important;-webkit-backdrop-filter:blur\(var\(--engine-glass-blur,20px\)\)/);
+assert(frost({ frostField: true }).includes("[data-cds-part=composer-card]):has([data-cds=ChatComposerEditor]){background:color-mix"));
+// the composer of current app builds (Chat and Code), not only the older Chat one
+assert(frost({ frostPanel: true }).includes(":is([data-chat-input-container],[data-code-composer-column]) [data-cds=ChatComposer]{border-radius"));
+
+assert.strictEqual(css.hslHex("0 0% 100%"), "#ffffff");
+assert.strictEqual(css.scenes().find((s) => s.id === "aurora").id, "aurora");
+// A scene's <style> is global in the page: ".flex" or "path{...}" in one restyles the app's own elements.
+for (const { id } of css.scenes()) for (const dark of [false, true]) {
+  const bd = css.build({ ...gta, backdrop: { scene: id } }, { ...on, dark }).backdrop;
+  if (!bd) continue; // drawn for the other mode only
+  for (const svg of [bd.svg, bd.lightSvg, bd.darkSvg]) {
+    // keyframe names are global too ("pulse" is also the app's), and a renamed one must still be referenced
+    const frames = [...String(svg || "").matchAll(/@keyframes\s+([\w-]+)/g)].map((x) => x[1]);
+    for (const n of frames) assert(n.startsWith("cdbk-"), id + " keyframes " + n);
+    for (const x of String(svg || "").matchAll(/animation(?:-name)?\s*:([^;}"]*)/g)) {
+      for (const w of x[1].match(/(?<![\w.-])[a-zA-Z_][\w-]*(?![\w(-])/g) || []) assert(!frames.includes("cdbk-" + w), id + " still animates " + w);
+    }
+    for (const style of String(svg || "").match(/<style[^>]*>[\s\S]*?<\/style>/g) || []) {
+      const rules = style.replace(/<\/?style[^>]*>|\/\*[\s\S]*?\*\//g, "").replace(/@keyframes[^{]+\{(?:[^{}]*\{[^{}]*\})*\s*\}/g, "");
+      for (const sel of (rules.match(/[^{}]+(?=\{)/g) || []).map((x) => x.trim()).filter((x) => x && x[0] !== "@")) {
+        for (const part of sel.split(",")) assert(part.trim().startsWith("[data-engine-backdrop] "), id + ": " + sel);
+      }
+    }
+  }
+}
+
+// a scene with one drawing is off in the other mode; one with both, or a theme's own SVG, shows in both
+const shows = (backdrop, dark) => !!css.build({ ...gta, backdrop }, { ...on, dark }).backdrop;
+assert.deepStrictEqual([false, true].map((d) => shows({ scene: "aurora" }, d)), [false, true]);
+assert.deepStrictEqual([false, true].map((d) => shows({ scene: "paper-garden" }, d)), [true, false]);
+assert.deepStrictEqual([false, true].map((d) => shows({ scene: "gta-vi" }, d)), [true, true]);
+assert.deepStrictEqual([false, true].map((d) => shows({ svg: "<svg/>" }, d)), [true, true]);
+// what counts is the drawing on screen: nord puts a dark one in its light slot, latte pairs two that fit
+assert(!shows({ scene: "snow-pines", lightScene: "snow-pines", darkScene: "snow-pines" }, false));
+assert(shows({ scene: "paper-garden", lightScene: "paper-garden", darkScene: "paper-garden-kraft" }, true));
+assert.strictEqual(css.build(gta, { ...on, backdrop: "aurora" }).backdrop, null); // a pinned scene too
+
+console.log("themes css ok");

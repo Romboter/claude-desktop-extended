@@ -1,0 +1,76 @@
+// node tests/themes-store.test.js. Config, theme loading, "extends" and what validate() refuses.
+const fs = require("fs"), os = require("os"), path = require("path"), assert = require("assert");
+const store = require("../extensions/themes/store");
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cdx-th-")), f = path.join(tmp, "cfg", "cdx-themes.json");
+const logs = [], log = console.log; console.log = (...a) => logs.push(a.join(" "));
+
+// config
+const DEF = { active: "", previous: "", favorites: [], backdrop: "", animations: true, frostPanel: false, frostField: false };
+assert.deepStrictEqual(store.readConfig(f), DEF);
+assert.strictEqual(logs.length, 0, "a missing file is silent");
+store.writeConfig(f, { ...DEF, active: "claude/a", favorites: ["claude/b"] });
+assert.strictEqual(store.readConfig(f).active, "claude/a");
+assert.deepStrictEqual(fs.readdirSync(path.dirname(f)), ["cdx-themes.json"]);
+fs.writeFileSync(f, "{nope"); assert.strictEqual(store.readConfig(f).active, "");
+assert.strictEqual(logs.length, 1);
+fs.writeFileSync(f, "null"); assert.deepStrictEqual(store.readConfig(f), DEF);
+fs.writeFileSync(f, JSON.stringify({ active: 5, favorites: "x", animations: false }));
+assert.deepStrictEqual(store.readConfig(f), { ...DEF, animations: false });
+
+// extends
+const m = new Map([["claude/a", { light: { "--bg-000": "0 0% 1%", "--bg-100": "0 0% 2%" }, spinner: { paths: [] } }],
+                   ["claude/b", { extends: "a", light: { "--bg-000": "0 0% 9%" } }]]);
+const b = store.resolve("claude/b", m);
+assert.strictEqual(b.light["--bg-000"], "0 0% 9%");
+assert.strictEqual(b.light["--bg-100"], "0 0% 2%");
+assert.strictEqual(b.dark["--bg-100"], "0 0% 2%");
+assert(b.spinner);
+m.set("claude/c", { extends: "c", light: {} }); assert(store.resolve("claude/c", m)); // cycle ignored
+assert.strictEqual(store.resolve("claude/zz", m), null);
+m.set("mine/d", { extends: "a" }); assert.strictEqual(store.resolve("mine/d", m).light["--bg-100"], "0 0% 2%"); // falls back to ours
+m.set("mine/a", { light: { "--bg-100": "own" } }); assert.strictEqual(store.resolve("mine/d", m).light["--bg-100"], "own"); // own source first
+m.set("mine/e", { extends: "claude/a" }); assert.strictEqual(store.resolve("mine/e", m).light["--bg-100"], "0 0% 2%");
+for (let i = 0; i <= 10; i++) m.set("deep/t" + i, { extends: "t" + (i + 1), light: { ["--v" + i]: "1" } });
+assert.strictEqual(Object.keys(store.resolve("deep/t0", m).light).length, 9, "depth limit 8");
+
+// validate
+for (const bad of [
+  { customCss: "@import 'x';" },
+  { customCss: "a{background:url(https://x/y.png)}" },
+  { customCss: "a{background:u\\72l(//x/y.png)}" },
+  { customCss: "a{background:image-set('https://x/y.png' 1x)}" },
+  { customCss: ["a{}", "@\\69mport 'x';"] },
+  { light: { customCss: "@import 'x';" } },
+  { chatFont: "x}a{background:url(https://x)" },
+  { spinner: { paths: [{ d: "M0 0", fill: "url(https://x/#a)" }] } },
+  { backdrop: { svg: "<svg><script/></svg>" } },
+  { backdrop: { svg: '<svg onload="x()"/>' } },
+  { backdrop: { svg: "<svg/onload=x()>" } },
+  { backdrop: { darkSvg: "<svg><img src=x></svg>" } },
+  { backdrop: { lightSvg: "<svg><foreignObject/></svg>" } },
+  { backdrop: { svg: '<svg><image href="https://x/y.png"/></svg>' } },
+  { backdrop: { svg: '<svg><a xlink:href="javascript:x()"/></svg>' } },
+  { backdrop: { svg: '<svg><rect style="fill:u&#x72;l(//x)"/></svg>' } },
+  { backdrop: { svg: '<svg><set attributeName="href" to="#a"/></svg>' } },
+  null, [],
+]) assert(store.validate(bad), JSON.stringify(bad));
+assert.strictEqual(store.validate({ light: {}, customCss: "a{color:red}" }), null);
+assert.strictEqual(store.validate({
+  info: "https://example.com", description: "uses @import",
+  customCss: `a{mask:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>");filter:url(#f)}`,
+  backdrop: { svg: '<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g"/></defs><rect fill="url(#g)"/><use href="#g"/></svg>' },
+}), null);
+
+// loading: bad themes are skipped and named
+const root = path.join(tmp, "themes");
+const put = (rel, text) => { fs.mkdirSync(path.join(root, rel), { recursive: true }); fs.writeFileSync(path.join(root, rel, "theme.json"), text); };
+put("claude/ok", '{"light":{}}'); put("claude/broken", "{"); put("claude/evil", '{"customCss":"@import 1;"}'); put("claude/.tmp", "{}");
+fs.writeFileSync(path.join(root, "claude", "source.json"), "{}");
+logs.length = 0;
+assert.deepStrictEqual([...store.loadThemes(root).keys()], ["claude/ok"]);
+assert(logs.some((l) => l.includes("claude/broken")) && logs.some((l) => l.includes("claude/evil")));
+assert.strictEqual(store.loadThemes(path.join(tmp, "none")).size, 0);
+
+console.log = log;
+fs.rmSync(tmp, { recursive: true, force: true });
+console.log("themes-store.test ok");

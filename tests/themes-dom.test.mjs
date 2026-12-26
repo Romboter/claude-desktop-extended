@@ -1,0 +1,234 @@
+#!/usr/bin/env node
+// Themes page test: settings-panel page.js plus themes page.js in headless Chrome with a fake bridge.
+// Usage: node tests/themes-dom.test.mjs [--chromium PATH] [--shot DIR]
+import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join, dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const read = (f) => readFileSync(join(ROOT, "extensions", f), "utf8");
+const argv = process.argv.slice(2);
+const arg = (n) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : null);
+const CHROME = arg("--chromium") || ["C:/Program Files/Google/Chrome/Application/chrome.exe", "/usr/bin/chromium", "/usr/bin/google-chrome"]
+  .find((p) => { try { readFileSync(p); return true; } catch { return false; } });
+if (!CHROME) { console.error("no chrome found; pass --chromium PATH"); process.exit(2); }
+
+const row = (t, on) => `<li><button type="button" ${on ? 'aria-current="page" ' : ""}class="navrow ${on ? "on" : "off"}"><span class="lbl truncate">${t}</span></button></li>`;
+const FIXTURE = `<div role="dialog" class="dialog"><nav aria-label="Settings" class="navcol">
+<div class="hdr">Settings</div><ul>${row("General", true)}${row("Account")}${row("Usage")}${row("Capabilities")}</ul>
+<div class="hdr">Desktop app</div><ul>${row("Developer")}</ul></nav>
+<div class="pane"><div>upstream settings</div></div></div>`;
+const STYLE = `body{margin:0;font:14px system-ui;background:#262624;color:#eee}.dialog{display:flex;width:1000px;height:700px}
+.navcol{width:200px}.navrow{display:flex;gap:6px;width:100%;background:none;border:0;color:inherit;padding:4px 8px}.on{background:#444}
+ul{list-style:none;padding:0;margin:0}.hdr{padding:8px;opacity:.6}.pane{flex:1}`;
+
+const DRIVER = String.raw`
+(async function () {
+  var out = [];
+  var ok = function (c, m) { out.push((c ? "PASS " : "FAIL ") + m); };
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  var calls = window.__calls;
+  var called = function () { var a = [].slice.call(arguments); return calls.some(function (c) { return JSON.stringify(c.slice(0, a.length)) === JSON.stringify(a); }); };
+  try {
+    await sleep(300);
+    var navs = [].map.call(document.querySelectorAll(".cdbx-item"), function (n) { return n.textContent.trim(); });
+    ok(navs.join() === "Extensions,Themes", "nav shows Themes after Extensions: " + navs.join());
+    var item = document.querySelectorAll(".cdbx-item button")[1];
+    item.click(); await sleep(300);
+    var panel = document.querySelector(".cdbx-panel");
+    var $ = function (s) { return panel.querySelector(s); };
+    var $$ = function (s) { return [].slice.call(panel.querySelectorAll(s)); };
+    var names = function () { return $$(".cdx-tname").map(function (n) { return n.textContent; }).join(); };
+    if (window.__shot) return;
+    ok(called("sync"), "first render calls sync");
+    ok(names() === "Gta Vi,Claude default,Ubuntu,Arch,Nord", "active, default, favorites, then the rest: " + names());
+    ok($$('[role="radiogroup"]').length === 1 && $$('[role="radiogroup"] [role="radio"]').length === 5, "one radio group holds every row");
+    ok($$('[role="radio"][aria-checked="true"]').length === 1 && $$('[role="radio"]')[0].getAttribute("aria-checked") === "true", "only the active theme is checked");
+    ok($$(".cdx-swatches").every(function (s) { return /light and dark/.test(s.getAttribute("aria-label") || ""); }), "each swatch pair has a label");
+    ok($$('[role="radio"][tabindex="0"]').length === 1, "the group is one tab stop");
+    var tiles = $$(".cdx-swatch");
+    ok(tiles.length === 10 && tiles.every(function (t) { return t.querySelectorAll("i").length === 1 && t.querySelectorAll("b").length === 5; }), "every tile has the text line and five dots, Claude default included");
+    var box5 = tiles[2].getBoundingClientRect(), dots = [].slice.call(tiles[2].querySelectorAll("b")).map(function (d) { return d.getBoundingClientRect(); });
+    ok(dots.every(function (d, i) { return d.width >= 5 && d.left >= box5.left && d.right <= box5.right && (!i || d.left >= dots[i - 1].right); }), "the dots fit the tile without overlapping");
+    var tags = $$("select").pop(); tags.focus();
+    ok([].every.call(tags.options, function (o) { return o.style.backgroundColor && o.style.color; }), "dropdown options get the page's colors");
+
+    var rows = function () { return $$(".cdx-lrow"); };
+    calls.length = 0;
+    $$('[role="radio"]')[0].focus();
+    $$('[role="radio"]')[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    ok(document.activeElement === $$('[role="radio"]')[1] && !called("apply"), "arrow keys move without applying");
+
+    var nameOf = function (t) { return $$(".cdx-tname").filter(function (n) { return n.textContent === t; })[0]; };
+    calls.length = 0; nameOf("Arch").click(); await sleep(100);
+    ok($(".cdx-crumb") && !called("apply"), "clicking a name opens details and does not apply");
+    ok($$(".cdx-mock").length === 2 && /The Arch look/.test(panel.textContent) && /1\.2\.0/.test(panel.textContent) && /First <b>release<\/b>/.test(panel.textContent) && !$(".cdx-log b"), "details show both mock chats, version and changelog as text");
+    ok($('a[aria-label="More info about Arch"]').href === "https://x.test/arch" && !$('a[href^="javascript"]'), "links are https only");
+    var escapes = 0, seen = function (e) { if (e.key === "Escape") escapes++; };
+    document.addEventListener("keydown", seen);
+    calls.length = 0; $('button[aria-label="Preview dark"]').click(); await sleep(100);
+    ok(called("preview", "claude/arch", "dark") && !called("apply"), "clicking a tile previews it");
+    ok(escapes === 1, "and closes Settings");
+    ok($('button[aria-label="Preview light"]'), "both tiles preview");
+    document.removeEventListener("keydown", seen);
+    document.querySelectorAll(".cdbx-item button")[0].click(); await sleep(300);
+    location.hash = "";
+    window.__cdxThemesReopen("claude/nord"); await sleep(400);
+    ok(location.hash === "#settings", "reopening asks claude.ai for Settings: " + location.hash);
+    panel = document.querySelector(".cdbx-panel");
+    ok($(".cdx-crumbcur") && $(".cdx-crumbcur").textContent === "Nord", "Cancel brings the same details page back");
+    $(".cdx-crumb").click(); await sleep(100);
+    nameOf("Arch").click(); await sleep(100);
+    $(".cdx-crumb").click(); await sleep(100);
+
+    calls.length = 0; nameOf("Arch").closest(".cdx-lrow").querySelector('[role="radio"]').click(); await sleep(200);
+    ok(called("apply", "claude/arch"), "clicking a radio applies");
+    ok(names().indexOf("Arch,") === 0, "the applied theme is pinned first: " + names());
+    var toast = document.querySelector(".cdbx-toast-on");
+    ok(toast && /Back to previous theme/.test(toast.textContent), "a toast offers the previous theme");
+    calls.length = 0; toast.querySelector("button").click(); await sleep(200);
+    ok(called("back") && names().indexOf("Gta Vi,") === 0, "back() returns to it");
+
+    calls.length = 0; nameOf("Nord").closest(".cdx-lrow").querySelector(".cdx-swatches").click(); await sleep(200);
+    ok(called("apply", "claude/nord"), "clicking swatches applies");
+    calls.length = 0; $('[aria-label="Claude default"][role="radio"]').click(); await sleep(200);
+    ok(called("apply", "") && names().indexOf("Claude default,") === 0, "Claude default applies the empty id");
+
+    var escaped = 0, watch = function (e) { if (e.key === "Escape") escaped++; };
+    document.addEventListener("keydown", watch);
+    calls.length = 0; $('[aria-label="Preview Nord"]').click(); await sleep(100);
+    ok(called("preview", "claude/nord", "", "list") && !called("apply") && escaped === 1 && !$(".cdx-crumb"), "a row's preview button previews in the current mode, without applying or opening");
+    ok(!$('[aria-label="Preview Claude default"]'), "Claude default has nothing to preview");
+    document.removeEventListener("keydown", watch);
+    window.__cdxThemesReopen(""); await sleep(300);
+    panel = document.querySelector(".cdbx-panel");
+    ok(!$(".cdx-crumb") && $$('[role="radio"]').length === 5, "Cancel from a list preview returns to the list");
+
+    var hold = window.__modeScript, box = document.createElement("div"), other = document.createElement("div");
+    box.setAttribute("data-mode", "dark"); other.setAttribute("data-mode", "code"); document.body.append(box, other);
+    hold("light");
+    ok(box.getAttribute("data-mode") === "light" && other.getAttribute("data-mode") === "code", "a preview holds light/dark attributes only");
+    var late = document.createElement("div"); late.setAttribute("data-mode", "dark"); document.body.appendChild(late);
+    box.setAttribute("data-mode", "dark"); await sleep(50);
+    ok(box.getAttribute("data-mode") === "light" && late.getAttribute("data-mode") === "light", "it stays held when the app rewrites or adds one");
+    hold(null); await sleep(50);
+    ok(box.getAttribute("data-mode") === "dark" && late.getAttribute("data-mode") === "dark" && other.getAttribute("data-mode") === "code", "and the app's own values come back");
+    box.remove(); late.remove(); other.remove();
+
+    var star = $('[data-fav="claude/gta-vi"]');
+    ok(getComputedStyle(star).opacity === "0", "the star is hidden until hover");
+    calls.length = 0; star.click(); await sleep(200);
+    ok(called("favorite", "claude/gta-vi", true) && !$(".cdx-crumb") && $('[data-fav="claude/gta-vi"]').getAttribute("aria-pressed") === "true", "the star favorites without opening");
+
+    var q = $("input.cdx-search");
+    q.value = "nord"; q.dispatchEvent(new Event("input"));
+    ok(names() === "Nord", "search narrows rows: " + names());
+    q.value = "zzzz"; q.dispatchEvent(new Event("input"));
+    ok(rows().length === 0 && /No themes match/.test(panel.textContent), "search with no match says so");
+    q.value = ""; q.dispatchEvent(new Event("input"));
+    var tag = $('select[aria-label="Tag"]'); tag.value = "linux"; tag.dispatchEvent(new Event("change"));
+    ok(names() === "Arch,Nord,Ubuntu" || names() === "Ubuntu,Arch,Nord", "tag filter narrows rows: " + names());
+    tag.value = ""; tag.dispatchEvent(new Event("change"));
+    var show = $('select[aria-label="Show"]'); show.value = "fav"; show.dispatchEvent(new Event("change"));
+    ok(names() === "Gta Vi,Ubuntu", "show Favorites: " + names());
+    show.value = "all"; show.dispatchEvent(new Event("change"));
+
+    var mode = function (n) { return $('.cdx-modes [aria-label="' + n + '"]'); };
+    var pressed = function () { return $$('.cdx-modes [aria-pressed="true"]').map(function (b) { return b.getAttribute("aria-label"); }).join(); };
+    ok($$(".cdx-modes button").length === 3 && pressed() === "System", "the mode switcher starts on System: " + pressed());
+    mode("Dark").click(); await sleep(50);
+    ok(pressed() === "Dark" && JSON.parse(localStorage.getItem("LSS-userThemeMode")).value === "dark", "Dark is stored the way claude.ai stores it");
+    ok(JSON.stringify(window.__events) === '[["LSS-userThemeMode","dark"]]' && window.__modes.join() === "dark", "claude.ai and the desktop app are told");
+    mode("System").click(); await sleep(50);
+    ok(window.__modes.join() === "dark,system" && JSON.parse(localStorage.getItem("LSS-userThemeMode")).value === "auto", "System is auto to claude.ai, system to the app");
+
+    var optBtn = $$("button").filter(function (b) { return b.textContent === "Options"; })[0];
+    optBtn.click(); await sleep(100);
+    var sel = $('select[aria-label="Backdrop"]');
+    ok(sel && [].map.call(sel.options, function (o) { return o.value; }).join() === ",off,aurora", "backdrop offers the theme's own, off and scenes");
+    calls.length = 0; sel.value = "off"; sel.dispatchEvent(new Event("change")); await sleep(150);
+    ok(called("options", { backdrop: "off" }), "backdrop choice is saved");
+    calls.length = 0; $('[role="switch"][aria-label="Animations"]').click(); await sleep(150);
+    ok(called("options", { animations: false }) && $('[role="switch"][aria-label="Animations"]').getAttribute("aria-checked") === "false", "animations switch is saved");
+    ok($('[role="switch"][aria-label="Frost the message panel"]') && $('[role="switch"][aria-label="Frost the input field"]'), "both frost switches");
+    $(".cdx-crumb").click(); await sleep(100);
+
+    window.__state.missing = "claude/gone"; window.__state.active = ""; item.click(); await sleep(300);
+    panel = document.querySelector(".cdbx-panel");
+    ok(/claude\/gone/.test(panel.textContent), "a missing active theme is named");
+
+    window.__state.missing = null; window.__state.themes = []; window.__state.sources = [{ id: "claude", title: "Claude Extended", installed: null, error: "net::ERR" }];
+    item.click(); await sleep(300);
+    ok(/You need an internet connection to download themes/.test(panel.textContent), "offline text");
+    ok(names() === "Claude default", "Claude default stays available");
+    calls.length = 0; $$("button").filter(function (b) { return b.textContent === "Retry"; })[0].click(); await sleep(150);
+    ok(called("sync"), "Retry calls sync");
+
+    document.querySelectorAll(".cdbx-item button")[0].click(); await sleep(300);
+    item.click(); await sleep(100);
+    document.querySelectorAll(".cdbx-item button")[0].click(); await sleep(400);
+    ok(/Extensions/.test(document.querySelector(".cdbx-panel h1").textContent), "switching pages leaves no stale Themes content");
+  } catch (e) { out.push("FAIL threw: " + (e && e.stack || e)); }
+  var pre = document.createElement("pre");
+  pre.textContent = "CDB-BEGIN\n" + out.join("\n") + "\nCDB-END";
+  document.body.appendChild(pre);
+})();
+`;
+
+const FAKE = String.raw`
+window.__calls = [];
+window.__modes = []; window.__events = [];
+localStorage.removeItem("LSS-userThemeMode");
+window.addEventListener("storage", function (e) { window.__events.push([e.key, JSON.parse(e.newValue).value]); });
+window["claude.web"] = { WindowControl: { setThemeMode: function (m) { window.__modes.push(m); return Promise.resolve(); } } };
+var T = function (id, title, tags, extra) { return Object.assign({ id: "claude/" + id, title: title, tags: tags, version: "1.2.0", author: "Ann",
+  light: ["#f4f1ea", "#222222", "#c05030", "#6040c0", "#b02020", "#906000", "#207020"], dark: ["#141821", "#e8e8f0", "#7aa2f7", "#b090ff", "#ff6060", "#e0a000", "#60c060"], description: "The " + title + " look", info: "javascript:alert(1)", repository: "https://github.com/x/y" }, extra); };
+window.__state = { active: "claude/gta-vi", previous: "", missing: null, favorites: ["claude/ubuntu"],
+  options: { backdrop: "", animations: true, frostPanel: false, frostField: false }, scenes: [{ id: "aurora", title: "Aurora" }],
+  sources: [{ id: "claude", title: "Claude Extended", installed: "abc", error: null }],
+  themes: [T("arch", "Arch", ["linux"], { info: "https://x.test/arch", changelog: "## 1.2.0\n- First <b>release</b>", backdrop: "aurora" }), T("gta-vi", "Gta Vi", ["gaming"]), T("nord", "Nord", ["linux"], { description: "" }), T("ubuntu", "Ubuntu", ["linux"])] };
+window.cdx = { invoke: function (ext, ch) {
+  var a = [].slice.call(arguments, 2), s = window.__state;
+  if (ext !== "themes") return Promise.resolve(ch === "list" ? { extensions: [] } : ch === "catalog" ? [] : {});
+  window.__calls.push([ch].concat(a));
+  if (ch === "apply") { s.previous = s.active; s.active = a[0]; }
+  if (ch === "back") { var p = s.previous; s.previous = s.active; s.active = p; }
+  if (ch === "favorite") s.favorites = a[1] ? s.favorites.concat(a[0]) : s.favorites.filter(function (x) { return x !== a[0]; });
+  if (ch === "options") Object.assign(s.options, a[0]);
+  return Promise.resolve(JSON.parse(JSON.stringify(s)));
+} };
+`;
+
+const script = (s) => "<script>" + s.replace(/<\/script>/g, "<\\/script>") + "</script>";
+// themes first: the fixture dialog is already open, and in the app both run before it can be
+const page = (extra) => "<!doctype html><meta charset=utf-8><style>" + STYLE + read("settings-panel/page.css") + read("themes/page.css") + "</style><body>" + FIXTURE +
+  [FAKE + (extra || ""), "window.__modeScript=" + read("themes/mode.js"), read("themes/page.js"), read("settings-panel/page.js"), DRIVER].map(script).join("") + "</body>";
+const dir = arg("--shot") || mkdtempSync(join(tmpdir(), "cdx-themes-"));
+const chrome = (name, html, flags) => {
+  const file = join(dir, name + ".html");
+  writeFileSync(file, html, "utf8");
+  return execFileSync(CHROME, ["--headless", "--disable-gpu", "--no-sandbox", "--window-size=1000,700", "--virtual-time-budget=10000", ...flags, "file:///" + file.replace(/\\/g, "/")],
+    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+};
+
+// the quick picker draws the same swatches
+const PICKER_FAKE = "window.cdxThemes={state:function(){return Promise.resolve({active:'',themes:[{id:'claude/x',title:'X',light:['#fff','#000','#111','#222','#333','#444','#555'],dark:['#000','#fff','#111','#222','#333','#444','#555']}],sources:[]})},sync:function(){return this.state()},apply:function(){},close:function(){}};";
+const PICKER_CHECK = "setTimeout(function(){var s=[].slice.call(document.querySelectorAll('.strip'));var p=document.createElement('pre');p.textContent='PICK '+s.length+' '+s.every(function(x){return x.querySelectorAll('b').length===1&&x.querySelectorAll('i').length===5&&x.scrollWidth<=x.clientWidth})+' END';document.body.appendChild(p)},500);";
+const picker = read("themes/picker.html").replace("<script>", () => script(PICKER_FAKE) + "<script>").replace("</body>", () => script(PICKER_CHECK) + "</body>");
+const pick = chrome("picker", picker, ["--dump-dom"]).match(/PICK (\d+) (\w+) END/);
+const pickOk = !!pick && pick[1] === "4" && pick[2] === "true";
+
+if (arg("--shot")) { // screenshots of the list and a details page, for a look at the layout
+  chrome("list", page("window.__shot=1;"), ["--screenshot=" + join(dir, "list.png")]);
+  chrome("details", page("window.__shot=1;setTimeout(function(){document.querySelector('.cdx-tname').click()},1500);"), ["--screenshot=" + join(dir, "details.png")]);
+  process.exit(0);
+}
+const m = chrome("themes", page(), ["--dump-dom"]).match(/CDB-BEGIN\r?\n([\s\S]*?)\r?\nCDB-END/);
+if (!m) { console.error("no result: the page script or driver threw"); process.exit(1); }
+const lines = m[1].split(/\r?\n/).filter(Boolean);
+lines.push((pickOk ? "PASS " : "FAIL ") + "quick picker swatches have the line and five dots: " + (pick && pick[0]));
+const bad = lines.filter((l) => l.startsWith("FAIL"));
+console.log("[themes] " + (lines.length - bad.length) + "/" + lines.length + (bad.length ? "\n" + bad.join("\n") : ""));
+process.exit(bad.length ? 1 : 0);

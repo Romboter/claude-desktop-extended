@@ -1,0 +1,146 @@
+"use strict";
+// Config, theme loading, "extends" and validation. "extends" is ported from claude-desktop-extra
+// (patches/core/add_feature_custom_themes.nim), MIT License.
+const fs = require("fs");
+const path = require("path");
+
+const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+const INHERIT = ["chatFont", "spinner", "backdrop", "customCss"];
+const MAX_DEPTH = 8;
+const log = (msg) => console.log("[cdx themes] " + msg);
+const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+
+const defaults = () => ({ active: "", previous: "", favorites: [], backdrop: "", animations: true, frostPanel: false, frostField: false });
+
+function readConfig(file) {
+  const cfg = defaults();
+  let raw;
+  try {
+    raw = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (!isObj(raw)) throw new Error("not an object");
+  } catch (e) {
+    if (e.code !== "ENOENT") log("ignoring " + file + ": " + e.message);
+    return cfg;
+  }
+  for (const [k, d] of Object.entries(cfg)) {
+    const v = raw[k];
+    if (Array.isArray(d) ? Array.isArray(v) : typeof v === typeof d) cfg[k] = v;
+  }
+  return cfg;
+}
+
+function writeConfig(file, cfg) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file + ".tmp", JSON.stringify(cfg, null, 2));
+  fs.renameSync(file + ".tmp", file);
+}
+
+// Validation: every string that can reach CSS or markup is checked, not only customCss.
+const META = new Set(["name", "title", "description", "version", "author", "repository", "info", "changelog", "tags", "category"]);
+const TAGS = new Set(("svg g defs path rect circle ellipse line polyline polygon text tspan textpath title desc lineargradient radialgradient stop " +
+  "pattern mask clippath use symbol marker filter style animate animatetransform animatemotion mpath set image").split(" "));
+const SAFE_HREF = /^(#|data:image\/(png|jpe?g|gif|webp)[;,])/i;
+
+const cssEscapes = (s) => s.replace(/\\([0-9a-f]{1,6})\s?|\\(\r\n|[\n\f\r])|\\(.)/gi,
+  (_, hex, nl, ch) => hex ? String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff)) : nl ? "" : ch);
+
+function cssProblem(text) {
+  const s = cssEscapes(text);
+  if (/@import/i.test(s)) return "@import";
+  if (/url\(\s*(?!["']?\s*(data:|#))/i.test(s)) return "a remote url()";
+  // image-set() and friends take a bare string. data: URLs hold their own quoted namespaces, so drop them first.
+  const rest = s.replace(/url\(\s*(["'])\s*data:(?:(?!\1)[\s\S])*\1/gi, "");
+  if (/["']\s*(https?:|[\\/]{2})/i.test(rest)) return "a remote address";
+  return null;
+}
+
+function markupProblem(text) {
+  const s = text.replace(/&#(x[0-9a-f]+|\d+);?/gi, (_, n) => String.fromCodePoint(Math.min(n[0] === "x" || n[0] === "X" ? parseInt(n.slice(1), 16) : +n, 0x10ffff)))
+    .replace(/\sxmlns(:\w+)?\s*=\s*(["'])http:\/\/www\.w3\.org\/[^"']*\2/gi, "");
+  if (/&(?!(amp|lt|gt|quot|apos|nbsp);)[a-z]+;/i.test(s)) return "a named character reference";
+  for (const [, tag] of s.matchAll(/<\/?\s*([a-z][^\s/>]*)/gi)) if (!TAGS.has(tag.toLowerCase())) return "a <" + tag + "> element";
+  if (/[\s/"'`]on[a-z]+\s*=/i.test(s)) return "an event handler";
+  if (/attributeName\s*=\s*["']?\s*(on|(xlink:)?href)/i.test(s)) return "an animated link or handler";
+  for (const [, v] of s.matchAll(/(?:href|src)\s*=\s*["']?\s*([^"'\s>]*)/gi)) if (!SAFE_HREF.test(v)) return "a remote or script link";
+  return cssProblem(s);
+}
+
+function validate(theme) { // -> reason it is refused, or null
+  if (!isObj(theme)) return "not a theme object";
+  let reason = null;
+  (function walk(v, key, depth) {
+    if (reason) return;
+    if (depth > 8) { reason = "nested too deeply"; return; }
+    if (typeof v === "string") {
+      const p = /svg$/i.test(key) || v.includes("<") && !/css$/i.test(key) ? markupProblem(v) : cssProblem(v);
+      if (p) reason = key + " has " + p;
+    } else if (Array.isArray(v)) v.forEach((x) => walk(x, key, depth + 1));
+    else if (isObj(v)) for (const [k, x] of Object.entries(v)) { if (depth || !META.has(k)) walk(x, k, depth + 1); }
+  })(theme, "theme", 0);
+  return reason;
+}
+
+function loadThemes(rootDir) { // rootDir/<source>/<name>/theme.json -> Map "source/name" -> theme
+  const themes = new Map();
+  const dirs = (d) => {
+    try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && NAME_RE.test(e.name)).map((e) => e.name).sort(); }
+    catch { return []; }
+  };
+  for (const source of dirs(rootDir)) for (const name of dirs(path.join(rootDir, source))) {
+    const id = source + "/" + name;
+    try {
+      const theme = JSON.parse(fs.readFileSync(path.join(rootDir, source, name, "theme.json"), "utf8"));
+      const reason = validate(theme);
+      if (reason) throw new Error(reason);
+      themes.set(id, theme);
+    } catch (e) { log("skipping theme " + id + ": " + e.message); }
+  }
+  return themes;
+}
+
+const isVarMap = (o) => isObj(o) && Object.keys(o).some((k) => k.startsWith("--"));
+
+// Dual variant: use each, one mirroring into the other. Flat var map (legacy): the same for both.
+function variants(t) {
+  if (!isObj(t)) return null;
+  if (t.light || t.dark) return { light: t.light || t.dark, dark: t.dark || t.light };
+  return isVarMap(t) ? { light: t, dark: t } : null;
+}
+
+// The child's own contribution: a missing mode adds nothing, so the base shows through.
+function ownVariants(t) {
+  if (t.light || t.dark) return { light: t.light || {}, dark: t.dark || {} };
+  return isVarMap(t) ? { light: t, dark: t } : { light: {}, dark: {} };
+}
+
+// A plain name in "extends" looks in the theme's own source, then ours.
+function baseId(ext, id, themes) {
+  if (ext.includes("/")) return ext;
+  const own = id.split("/")[0] + "/" + ext;
+  return themes.has(own) && own !== id ? own : "claude/" + ext;
+}
+
+function effective(id, themes, seen) {
+  const theme = themes.get(id);
+  if (!isObj(theme) || typeof theme.extends !== "string" || !theme.extends) return theme;
+  seen.add(id);
+  const next = baseId(theme.extends, id, themes);
+  let base = null;
+  if (seen.has(next)) log(id + " extends " + next + ", already in its chain; ignoring the base");
+  else if (seen.size > MAX_DEPTH) log(id + " extends " + next + ": chain deeper than " + MAX_DEPTH + "; ignoring the base");
+  else if (!themes.has(next)) log(id + " extends unknown theme " + theme.extends + "; ignoring the base");
+  else base = effective(next, themes, seen);
+  const out = { ...theme };
+  delete out.extends;
+  if (!base) return out; // as if "extends" were not there
+  for (const k of Object.keys(out)) if (k.startsWith("--")) delete out[k];
+  for (const k of INHERIT) if (out[k] === undefined && base[k] !== undefined) out[k] = base[k];
+  const bv = variants(base) || { light: {}, dark: {} }, cv = ownVariants(theme);
+  out.light = { ...bv.light, ...cv.light };
+  out.dark = { ...bv.dark, ...cv.dark };
+  return out;
+}
+
+const resolve = (id, themes) => (themes.has(id) ? effective(id, themes, new Set()) : null);
+
+module.exports = { readConfig, writeConfig, loadThemes, resolve, validate, variants };

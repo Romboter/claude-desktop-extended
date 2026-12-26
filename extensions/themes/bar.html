@@ -1,0 +1,35 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Theme preview</title>
+<style>
+  /* fixed colors on purpose: this bar must stay readable whatever the previewed theme looks like */
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; font: 13px system-ui, sans-serif; color: #f4f4f5; user-select: none; }
+  .bar { display: flex; align-items: center; gap: 10px; max-width: calc(100% - 16px); padding: 8px 8px 8px 16px; border-radius: 12px; background: #18181b; border: 1px solid #52525b; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+  #title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  button { font: inherit; color: inherit; background: none; border: 1px solid #52525b; border-radius: 8px; padding: 5px 12px; cursor: pointer; }
+  button:focus-visible { outline: 2px solid #f4f4f5; outline-offset: 1px; }
+  .seg { display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: #3f3f46; }
+  .seg button { border: 0; padding: 4px 10px; }
+  .seg button[aria-pressed="true"] { background: #f4f4f5; color: #18181b; }
+  #apply { background: #f4f4f5; border-color: #f4f4f5; color: #18181b; font-weight: 600; }
+</style>
+<div class="bar" role="toolbar" aria-label="Theme preview">
+  <span id="title" role="status"></span>
+  <span class="seg" role="group" aria-label="Light or dark"><button type="button" id="light">Light</button><button type="button" id="dark">Dark</button></span>
+  <button type="button" id="apply">Apply</button>
+  <button type="button" id="cancel">Cancel</button>
+</div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  function draw(s) {
+    if (!s) return;
+    $("title").textContent = "Previewing " + s.title;
+    for (const m of ["light", "dark"]) $(m).setAttribute("aria-pressed", String(s.mode === m));
+  }
+  for (const m of ["light", "dark"]) $(m).onclick = () => window.cdxBar.mode(m).then(draw);
+  $("apply").onclick = () => window.cdxBar.apply();
+  $("cancel").onclick = () => window.cdxBar.cancel();
+  window.cdxBar.state().then(draw);
+</script>

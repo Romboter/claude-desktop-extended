@@ -1,0 +1,12 @@
+{
+  "name": "themes",
+  "title": "Themes",
+  "version": "0.1.0",
+  "description": "Recolor and restyle the whole app.",
+  "author": "Romboter",
+  "repository": "https://github.com/Romboter/claude-desktop-extended/tree/main/extensions/themes",
+  "main": "main.js",
+  "page": "page.js",
+  "css": "page.css",
+  "core": true
+}

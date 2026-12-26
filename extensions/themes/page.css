@@ -1,0 +1,42 @@
+/* The Themes page. Layout and controls come from settings-panel/page.css; only what themes add is here. */
+.cdx-trow.cdx-active { background: color-mix(in srgb, currentColor 6%, transparent); }
+.cdx-radio { flex: none; width: 16px; height: 16px; padding: 0; border: 1.5px solid var(--x-muted); border-radius: 50%; background: none; cursor: pointer; }
+.cdx-radio[aria-checked="true"] { border: 5px solid var(--x-accent, #257de0); background: var(--x-on-accent, #fff); }
+.cdx-tname { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: left; cursor: pointer; min-width: 0; overflow-wrap: anywhere; }
+span.cdx-tname { cursor: default; }
+.cdx-trow:hover .cdx-star, .cdx-trow:focus-within .cdx-star { opacity: 1; }
+.cdx-phead h1 .cdx-star { opacity: 1; margin-left: 8px; vertical-align: top; padding: 8px; }
+
+/* Claude's light/dark setting, drawn like the segmented control in Appearance */
+.cdx-modes { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: color-mix(in srgb, currentColor 7%, transparent); }
+.cdx-mode { display: flex; align-items: center; justify-content: center; width: 30px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer; }
+.cdx-mode[aria-pressed="true"] { background: color-mix(in srgb, currentColor 18%, transparent); }
+.cdbx-panel .cdx-mode:focus-visible { outline: 2px solid var(--x-accent); outline-offset: 1px; }
+
+/* a theme's two palettes, each drawn as a tiny window: surface, a line of text, five accent and status dots */
+.cdx-swatches { flex: none; display: flex; gap: 4px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; }
+.cdx-swatch { position: relative; display: flex; align-items: flex-end; justify-content: center; gap: 2px; padding-bottom: 5px; box-sizing: border-box; width: 46px; height: 24px; border-radius: 5px; box-shadow: inset 0 0 0 1px rgba(128,128,128,.45); }
+.cdx-swatch i { position: absolute; left: 5px; top: 6px; width: 18px; height: 3px; border-radius: 2px; }
+.cdx-swatch b { width: 6px; height: 6px; border-radius: 50%; }
+.cdx-eye { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; }
+button.cdx-eye { cursor: pointer; opacity: .65; }
+button.cdx-eye:hover { opacity: 1; background: color-mix(in srgb, currentColor 10%, transparent); }
+.cdbx-panel button.cdx-eye:focus-visible { opacity: 1; outline: 2px solid var(--x-accent); }
+a.cdx-logo { text-decoration: none; box-sizing: border-box; } /* buttons are border-box, anchors are not */
+
+/* details: the same mock chat in both palettes */
+.cdx-mocks { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 14px 0; }
+.cdx-mock { margin: 0; }
+.cdx-mockbtn { display: block; width: 100%; padding: 0; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.cdbx-panel .cdx-mockbtn:focus-visible { outline: 2px solid var(--x-accent); outline-offset: 2px; }
+.cdx-mockchat { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 10px; border: 1px solid var(--x-border); font-size: 12px; line-height: 1.45; }
+.cdx-mockme { align-self: flex-end; max-width: 85%; padding: 6px 10px; border-radius: 10px; background: color-mix(in srgb, currentColor 10%, transparent); }
+.cdx-mockin { display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 6px 10px; border-radius: 10px; border: 1px solid color-mix(in srgb, currentColor 24%, transparent); }
+.cdx-mockin span { opacity: .6; }
+.cdx-mockin b { width: 18px; height: 18px; border-radius: 6px; }
+.cdx-mock figcaption { text-align: center; margin-top: 4px; }
+.cdx-toast-act { margin-left: 10px; font-weight: 600; }
+.cdbx-panel :is(a, .cdx-radio):focus-visible { outline: 2px solid var(--x-accent); outline-offset: 2px; }
+
+/* Themes strip the border and fill from every input; our own fields on the Settings pages keep theirs. */
+input.cdx-in.cdx-in.cdx-in.cdx-in.cdx-in, textarea.cdx-in.cdx-in.cdx-in.cdx-in.cdx-in { background: var(--x-fill, transparent) !important; border-color: var(--x-edge, rgba(128,128,128,.4)) !important; }

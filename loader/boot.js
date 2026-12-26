@@ -216,6 +216,8 @@ try {
       super(opts, ...rest);
     }
   }
+  // Electron's getAllWindows, fromId and getFocusedWindow skip windows whose constructor has any other name
+  Object.defineProperty(CdxBrowserWindow, "name", { value: "BrowserWindow" });
   // workers: fork through a shim that installs the source hook in the child before requiring the worker
   const shimFor = (modulePath) => {
     try {

@@ -339,6 +339,9 @@ const DRIVER = String.raw`
     window.__calls.length = 0; var yes = panel.querySelector(".cdx-confirm .cdx-danger"); if (yes) yes.click(); await sleep(150);
     ok(window.__calls.some(function (c) { return c[0] === "uninstall" && c[1] === "side" && c[2] === false; }), "removing keeps the data by default");
     panel.querySelector(".cdx-crumb").click(); await sleep(100);
+    var ours = document.querySelectorAll(".cdbx-item");
+    ok(ours.length === 2 && /Extensions/.test(ours[0].textContent) && /Extra page/.test(ours[1].textContent), "an extra nav entry follows Extensions");
+    if (ours[1]) { (ours[1].querySelector("button,a,[role=button]") || ours[1]).click(); await sleep(200); ok(document.querySelectorAll(".cdbx-panel").length === 1 && document.querySelector(".cdbx-panel").textContent === "extra page body", "it renders its own page"); (ours[0].querySelector("button,a,[role=button]") || ours[0]).click(); await sleep(300); panel = document.querySelector(".cdbx-panel"); ok(panel && /Extensions/.test(panel.querySelector("h1").textContent), "and Extensions comes back"); }
     var rows = document.querySelectorAll("[role=dialog] nav li button");
     var other = Array.prototype.filter.call(rows, function (b) { return !b.closest(".cdbx-item"); })[0];
     if (other) { other.click(); await sleep(200); ok(!document.querySelector(".cdbx-panel"), "clicking an upstream row removes the panel"); }
@@ -349,9 +352,11 @@ const DRIVER = String.raw`
 })();
 `;
 
+// registered before the installer, as page scripts are before Settings can be opened
+const NAV_PAGE = 'window.__cdxNavPages = [{ kind: "extra", label: "Extra page", icon: [["path", { d: "M4 4h16v16H4z" }, {}]], render: function (panel) { panel.textContent = "extra page body"; } }];';
 function page(fixture) {
   return "<!doctype html><meta charset=utf-8><style>" + PAGE_CSS + "</style><body>" + fixture +
-    "<script>" + PAGE_JS.replace(/<\/script>/g, "<\\/script>") + "</script><script>" + DRIVER + "</script></body>";
+    "<script>" + NAV_PAGE + "</script><script>" + PAGE_JS.replace(/<\/script>/g, "<\\/script>") + "</script><script>" + DRIVER + "</script></body>";
 }
 const scenarios = [["real", FIXTURE_REAL(true, false)], ["real-classonly", FIXTURE_REAL(false, false)], ["real-nested", FIXTURE_REAL(true, false, true)],
   ["real-grid", FIXTURE_REAL(true, false, "grid")], ["real-deepgrid", FIXTURE_REAL(true, false, "deepgrid")], ["es-testid", FIXTURE_ES(true)],

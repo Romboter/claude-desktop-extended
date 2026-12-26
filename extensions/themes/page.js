@@ -1,0 +1,350 @@
+// The Themes page in Settings. Reuses the cdx-* classes of settings-panel/page.css so it reads like the
+// Extensions page. Theme text is data from a download: it only ever goes in as textContent.
+(function () {
+  "use strict";
+  var OFFLINE = "You need an internet connection to download themes";
+  var CLAUDE = { id: "", title: "Claude default", description: "Claude\u2019s own look.", tags: [], light: ["#ffffff", "#141413", "#d97757", "#6c5bb9", "#b53333", "#875a08", "#2f7613"], dark: ["#30302e", "#faf9f5", "#d97757", "#9b87f5", "#dd5353", "#d1a041", "#65bb30"] };
+  var STAR = "M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z";
+  var EYE = "M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12zM12 9.2a2.8 2.8 0 100 5.6 2.8 2.8 0 000-5.6z";
+  var PALETTE = "M12 3a9 9 0 100 18c1.2 0 1.8-.8 1.8-1.7 0-1.4-1.1-1.5-1.1-2.6 0-.9.7-1.5 1.7-1.5H17a4 4 0 004-4C21 6.6 17 3 12 3z";
+  var INFO = "M12 3a9 9 0 100 18 9 9 0 000-18zm0 1.8a7.2 7.2 0 110 14.4 7.2 7.2 0 010-14.4zM11 11h2v6h-2zm0-4h2v2h-2z";
+  var LINK = "M14 4h6v6h-2V7.4l-7.3 7.3-1.4-1.4L16.6 6H14zM5 6h6v2H7v9h9v-4h2v6H5z";
+  // set by the preview bar's Cancel: the details page to show when Settings comes back
+  var resume = null;
+  window.__cdxThemesReopen = function (id) {
+    resume = id;
+    var tries = 0;
+    // claude.ai routes Settings on the hash, which works even when the window is not focused
+    if (location.hash.indexOf("#settings") !== 0) location.hash = "settings";
+    (function open() {
+      var nav = [].filter.call(document.querySelectorAll(".cdbx-item button, .cdbx-item [role=button]"), function (n) { return n.textContent.trim() === "Themes"; })[0];
+      if (nav) return nav.click();
+      if (++tries < 50) setTimeout(open, 100);
+    })();
+  };
+  function closeSettings() {
+    var at = document.activeElement || document.body;
+    at.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true, cancelable: true }));
+  }
+  var query = "", show = "all", tag = "", toastNode = null, toastTimer = null; // filters last as long as the window
+
+  function el(tag_, cls, text) { var n = document.createElement(tag_); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  function button(cls, text, fn) { var b = el("button", cls, text); b.type = "button"; b.addEventListener("click", function (e) { e.stopPropagation(); fn(); }); return b; }
+  function svg(d, stroke) {
+    var ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg"), p = document.createElementNS(ns, "path");
+    s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("width", "16"); s.setAttribute("height", "16"); s.setAttribute("aria-hidden", "true");
+    s.setAttribute("fill", stroke ? "none" : "currentColor");
+    if (stroke) { s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "1.7"); s.setAttribute("stroke-linejoin", "round"); }
+    p.setAttribute("d", d); s.appendChild(p); return s;
+  }
+  // Claude's own light/dark setting (Settings -> Appearance). claude.ai keeps it under this key as auto, light
+  // or dark; the storage event makes its own switcher follow, and the desktop app takes "system" for auto.
+  var MODE_KEY = "LSS-userThemeMode";
+  var MODES = [["auto", "System", "M4 5h16v11H4zM9 20h6M12 16v4"],
+    ["light", "Light", "M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"],
+    ["dark", "Dark", "M20 14.5A8.5 8.5 0 019.5 4 8.5 8.5 0 1020 14.5z"]];
+  function mode() { try { return JSON.parse(localStorage.getItem(MODE_KEY)).value || "auto"; } catch (e) { return "auto"; } }
+  function setMode(value) {
+    var old = localStorage.getItem(MODE_KEY), next = JSON.stringify({ value: value, tabId: "", timestamp: Date.now() });
+    localStorage.setItem(MODE_KEY, next);
+    window.dispatchEvent(new StorageEvent("storage", { key: MODE_KEY, oldValue: old, newValue: next, storageArea: localStorage }));
+    return window["claude.web"].WindowControl.setThemeMode(value === "auto" ? "system" : value);
+  }
+  function call() { var a = ["themes"].concat([].slice.call(arguments)); return window.cdx && window.cdx.invoke ? window.cdx.invoke.apply(window.cdx, a) : Promise.reject(new Error("no cdx bridge")); }
+  function msg(e) { return String((e && e.message) || e).replace(/^Error invoking remote method '[^']*': (Error: )?/, ""); }
+
+  function toast(text, bad, action) {
+    if (!toastNode) { toastNode = el("div", "cdbx-toast"); toastNode.setAttribute("role", "status"); document.body.appendChild(toastNode); }
+    toastNode.textContent = text;
+    var hide = function () { toastNode.className = "cdbx-toast"; };
+    if (action) toastNode.appendChild(button("cdx-link cdx-toast-act", action.label, function () { hide(); action.fn(); }));
+    toastNode.className = "cdbx-toast cdbx-toast-on" + (bad ? " cdbx-toast-bad" : "");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hide, bad || action ? 7000 : 2600);
+  }
+
+  function render(panel) {
+    var state = null, detail = resume, options = false, syncing = true, stuck = null;
+    function refresh() { return call("state").then(function (s) { state = s; draw(); }, function (e) { stuck = msg(e); draw(); }); }
+    function sync() {
+      syncing = true; stuck = null; draw();
+      call("sync").then(function (s) { syncing = false; state = s; draw(); }, function (e) { syncing = false; toast(msg(e), true); refresh(); });
+    }
+    // Every change goes to the main process and the page is redrawn from its answer.
+    function send(args, then, focus) {
+      call.apply(null, args).then(refresh, function (e) { toast(msg(e), true); return refresh(); }).then(function () {
+        var n = focus && panel.querySelector(focus); if (n) n.focus({ preventScroll: true });
+        if (then) then();
+      });
+    }
+    function byId(id) { return id === "" ? CLAUDE : state.themes.filter(function (t) { return t.id === id; })[0]; }
+    function apply(t, focus) {
+      if (state.active === t.id && !state.missing) return;
+      send(["apply", t.id], function () {
+        if (state.active === t.id) toast(t.title + " applied.", false, { label: "Back to previous theme", fn: function () { send(["back"]); } });
+      }, focus);
+    }
+    var isFav = function (t) { return state.favorites.indexOf(t.id) >= 0; };
+    function star(t) {
+      var on = isFav(t), b = button("cdx-star" + (on ? " cdx-fav-on" : ""), null, function () { send(["favorite", t.id, !on], null, '[data-fav="' + t.id + '"]'); });
+      b.appendChild(svg(STAR, !on));
+      b.setAttribute("data-fav", t.id);
+      b.setAttribute("aria-pressed", String(on));
+      b.setAttribute("aria-label", "Favorite " + t.title);
+      b.title = on ? "Remove from favorites" : "Add to favorites";
+      return b;
+    }
+    // info and source, in the same slot the Extensions page uses; https only
+    function links(t) {
+      var box = el("span", "cdx-src");
+      [["info", INFO, "More info about "], ["repository", LINK, "View source of "]].forEach(function (k) {
+        if (!/^https:\/\//i.test(t[k[0]] || "")) return;
+        var a = el("a", "cdx-logo");
+        a.href = t[k[0]]; a.target = "_blank"; a.rel = "noreferrer";
+        a.title = k[2] === "More info about " ? "More info" : "View source";
+        a.setAttribute("aria-label", k[2] + t.title);
+        a.appendChild(svg(k[1]));
+        a.addEventListener("click", function (e) { e.stopPropagation(); });
+        box.appendChild(a);
+      });
+      return box;
+    }
+    function swatches(t) {
+      var b = button("cdx-swatches", null, function () { apply(t); });
+      b.tabIndex = -1; // the radio button does the same from the keyboard
+      b.setAttribute("aria-label", t.title + " colors, light and dark: apply");
+      b.title = "Light and dark";
+      [t.light, t.dark].forEach(function (c) {
+        var tile = el("span", "cdx-swatch");
+        if (c) {
+          tile.style.backgroundColor = c[0];
+          var line = el("i");
+          line.style.backgroundColor = c[1]; tile.appendChild(line);
+          c.slice(2).forEach(function (color) { var dot = el("b"); dot.style.backgroundColor = color; tile.appendChild(dot); });
+        }
+        b.appendChild(tile);
+      });
+      return b;
+    }
+    // the whole app takes the theme until the bar's Apply or Cancel; "" is Claude's current light or dark
+    function preview(t, mode, from) {
+      call("preview", t.id, mode, from).then(closeSettings, function (e) { toast(msg(e), true); });
+    }
+    function row(t) {
+      var on = state.active === t.id;
+      var r = el("div", "cdx-lrow cdx-trow" + (on ? " cdx-active" : "") + (t.id ? "" : " cdx-static"));
+      var radio = button("cdx-radio", null, function () { apply(t, '[data-theme="' + t.id + '"]'); });
+      radio.setAttribute("role", "radio");
+      radio.setAttribute("aria-checked", String(on));
+      radio.setAttribute("aria-label", t.title);
+      radio.setAttribute("data-theme", t.id);
+      r.appendChild(radio);
+      var mid = el("div", "cdx-lmid"), top = el("div", "cdx-ltop");
+      var open = function () { detail = t.id; draw(); var c = panel.querySelector(".cdx-crumb"); if (c) c.focus(); };
+      if (t.id) {
+        top.appendChild(button("cdx-tname", t.title, open));
+        top.appendChild(star(t));
+        r.addEventListener("click", open);
+      } else top.appendChild(el("span", "cdx-tname", t.title)); // nothing more to read about Claude's own look
+      mid.appendChild(top);
+      if (t.description) mid.appendChild(el("div", "cdx-ldesc", t.description));
+      r.appendChild(mid);
+      r.appendChild(swatches(t));
+      if (t.id) {
+        var eye = button("cdx-eye", null, function () { preview(t, "", "list"); });
+        eye.appendChild(svg(EYE, true));
+        eye.setAttribute("aria-label", "Preview " + t.title);
+        eye.title = "Preview on the whole app";
+        r.appendChild(eye);
+      } else r.appendChild(el("span", "cdx-eye")); // keeps the columns lined up
+      r.appendChild(links(t));
+      return r;
+    }
+    function shown(t) {
+      var text = (t.title + " " + t.id + " " + (t.description || "") + " " + (t.tags || []).join(" ")).toLowerCase();
+      if (query && text.indexOf(query.toLowerCase()) < 0) return false;
+      if (tag && (t.tags || []).indexOf(tag) < 0) return false;
+      return show !== "fav" || isFav(t);
+    }
+    // the active theme, Claude default, favorites, then the rest
+    function ordered() {
+      var rank = function (t) { return t.id === state.active ? 0 : !t.id ? 1 : isFav(t) ? 2 : 3; };
+      return [CLAUDE].concat(state.themes).filter(shown).sort(function (a, b) { return rank(a) - rank(b) || a.title.localeCompare(b.title); });
+    }
+    function group(box) {
+      box.textContent = "";
+      var list = ordered();
+      if (!list.length) box.appendChild(el("div", "cdx-empty", "No themes match"));
+      list.forEach(function (t) { box.appendChild(row(t)); });
+      var radios = [].slice.call(box.querySelectorAll('[role="radio"]'));
+      var stop = radios.filter(function (r) { return r.getAttribute("aria-checked") === "true"; })[0] || radios[0];
+      radios.forEach(function (r) { r.tabIndex = r === stop ? 0 : -1; });
+      // Arrows only move: applying restyles the whole app and reorders the list, so it takes Space or Enter.
+      box.onkeydown = function (e) {
+        var i = radios.indexOf(e.target), step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+        if (i < 0 || !step) return;
+        e.preventDefault();
+        var next = radios[(i + step + radios.length) % radios.length];
+        radios[i].tabIndex = -1; next.tabIndex = 0; next.focus();
+      };
+    }
+    function pick(value, name, list, set) {
+      var s = el("select", "cdx-in");
+      list.forEach(function (o) { var op = el("option", "", o[1]); op.value = o[0]; op.selected = value === o[0]; s.appendChild(op); });
+      s.setAttribute("aria-label", name);
+      s.addEventListener("change", function () { set(s.value); });
+      return s;
+    }
+    function banner(text, label, fn) {
+      var b = el("div", "cdx-banner");
+      b.appendChild(el("span", "", text));
+      if (label) b.appendChild(button("cdx-btn", label, fn));
+      panel.appendChild(b);
+    }
+    function modes() {
+      var box = el("div", "cdx-modes");
+      box.setAttribute("role", "group");
+      box.setAttribute("aria-label", "Light or dark mode");
+      MODES.forEach(function (m) {
+        var b = button("cdx-mode", null, function () {
+          setMode(m[0]).catch(function (e) { toast(msg(e), true); });
+          draw();
+          var n = panel.querySelector('.cdx-mode[aria-label="' + m[1] + '"]'); if (n) n.focus({ preventScroll: true });
+        });
+        b.appendChild(svg(m[2], true));
+        b.setAttribute("aria-label", m[1]);
+        b.setAttribute("aria-pressed", String(mode() === m[0]));
+        b.title = m[1];
+        box.appendChild(b);
+      });
+      return box;
+    }
+    function listView() {
+      var head = el("div", "cdx-lhead"), ttl = el("div");
+      ttl.appendChild(el("h1", "", "Themes"));
+      ttl.appendChild(el("div", "cdx-sub", "Restyle the whole app. Claude\u2019s light or dark setting picks the colors."));
+      head.appendChild(ttl);
+      var acts = el("div", "cdx-macts");
+      // absent outside the desktop app's own pages, so there is nothing to flip there
+      if (window["claude.web"] && window["claude.web"].WindowControl) acts.appendChild(modes());
+      acts.appendChild(button("cdx-btn", "Options", function () { options = true; draw(); }));
+      head.appendChild(acts);
+      panel.appendChild(head);
+      if (state.missing) banner("The theme " + state.missing + " is no longer available, so Claude default is showing.");
+      var broken = state.sources.filter(function (s) { return s.error; })[0];
+      if (syncing) { if (!state.themes.length) panel.appendChild(el("div", "cdx-desc", "Downloading themes...")); }
+      else if (broken) banner(broken.installed ? "Could not update the themes: " + broken.error : OFFLINE, "Retry", sync);
+
+      var tags = [];
+      state.themes.forEach(function (t) { (t.tags || []).forEach(function (x) { if (tags.indexOf(x) < 0) tags.push(x); }); });
+      if (tag && tags.indexOf(tag) < 0) tag = "";
+      var bar = el("div", "cdx-bar"), q = el("input", "cdx-in cdx-search"), box = el("div", "cdx-lrows");
+      q.placeholder = "Search themes"; q.value = query; q.setAttribute("aria-label", q.placeholder);
+      q.addEventListener("input", function () { query = q.value; group(box); });
+      bar.appendChild(q);
+      bar.appendChild(pick(show, "Show", [["all", "All"], ["fav", "Favorites"]], function (v) { show = v; group(box); }));
+      bar.appendChild(pick(tag, "Tag", [["", "Any tag"]].concat(tags.sort().map(function (x) { return [x, x]; })), function (v) { tag = v; group(box); }));
+      panel.appendChild(bar);
+      box.setAttribute("role", "radiogroup");
+      box.setAttribute("aria-label", "Theme");
+      group(box);
+      panel.appendChild(box);
+    }
+    function crumb(current, back) {
+      var c = button("cdx-crumb", null, back);
+      c.appendChild(el("span", "", "Themes"));
+      c.appendChild(el("span", "cdx-crumbsep", "/"));
+      c.appendChild(el("span", "cdx-crumbcur", current));
+      panel.appendChild(c);
+    }
+    function mock(t, mode, colors) {
+      var box = el("figure", "cdx-mock"), chat = el("div", "cdx-mockchat");
+      var tile = button("cdx-mockbtn", null, function () { preview(t, mode.toLowerCase(), "details"); });
+      tile.setAttribute("aria-label", "Preview " + mode.toLowerCase());
+      tile.title = "Preview " + mode.toLowerCase() + " on the whole app";
+      chat.setAttribute("aria-hidden", "true");
+      chat.style.backgroundColor = colors[0]; chat.style.color = colors[1];
+      chat.appendChild(el("div", "cdx-mockme", "Plan a weekend in Lisbon"));
+      chat.appendChild(el("div", "", "Start in Alfama early, then take the tram up to Gra\u00e7a."));
+      var input = el("div", "cdx-mockin"), send_ = el("b");
+      input.appendChild(el("span", "", "Reply...")); send_.style.backgroundColor = colors[2]; input.appendChild(send_);
+      chat.appendChild(input);
+      tile.appendChild(chat);
+      box.appendChild(tile);
+      box.appendChild(el("figcaption", "cdx-sub", mode));
+      return box;
+    }
+    function backdropName(id) { var s = (state.scenes || []).filter(function (x) { return x.id === id; })[0]; return s ? s.title : id === "custom" ? "Its own animated scene" : id; }
+    function detailView(t) {
+      crumb(t.title, function () { detail = null; draw(); });
+      var head = el("div", "cdx-phead"), h = el("h1", "", t.title), acts = el("div", "cdx-macts");
+      h.appendChild(star(t));
+      head.appendChild(h);
+      acts.appendChild(links(t));
+      var use = button("cdx-btn cdx-primary cdx-apply", state.active === t.id ? "Applied" : "Apply", function () { apply(t, ".cdx-crumb"); });
+      use.disabled = state.active === t.id;
+      acts.appendChild(use);
+      head.appendChild(acts);
+      panel.appendChild(head);
+      var pair = el("div", "cdx-mocks");
+      pair.appendChild(mock(t, "Light", t.light));
+      pair.appendChild(mock(t, "Dark", t.dark));
+      panel.appendChild(pair);
+      if (t.description) panel.appendChild(el("div", "cdx-pdesc cdx-long", t.description));
+      panel.appendChild(el("div", "cdx-sub", [t.version ? "Version " + t.version : "", t.author ? "by " + t.author : ""].join(" ").trim()));
+      if (t.backdrop) panel.appendChild(el("div", "cdx-sub", "Backdrop: " + backdropName(t.backdrop)));
+      if (t.changelog) {
+        panel.appendChild(el("h2", "cdx-h2", "Changelog"));
+        panel.appendChild(el("div", "cdx-log cdx-long", t.changelog.replace(/^#\s.*\n+/, "").replace(/^##+\s+/gm, "")));
+      }
+    }
+    function optionsView() {
+      crumb("Options", function () { options = false; draw(); });
+      panel.appendChild(el("h1", "", "Theme options"));
+      var o = state.options;
+      var set = function (key, value, focus) { var patch = {}; patch[key] = value; send(["options", patch], null, focus); };
+      var line = function (name, help, control) {
+        var r = el("div", "cdx-set"), lab = el("div", "cdx-setlab");
+        lab.appendChild(el("div", "cdx-setname", name));
+        lab.appendChild(el("div", "cdx-desc", help));
+        r.appendChild(lab);
+        r.appendChild(control);
+        panel.appendChild(r);
+      };
+      var toggle = function (key, name, help) {
+        var b = button("cdx-sw", null, function () { set(key, !o[key], '[data-opt="' + key + '"]'); });
+        b.setAttribute("role", "switch");
+        b.setAttribute("aria-checked", String(!!o[key]));
+        b.setAttribute("aria-label", name);
+        b.setAttribute("data-opt", key);
+        line(name, help, b);
+      };
+      var scenes = [["", "Theme\u2019s own"], ["off", "Off"]].concat((state.scenes || []).map(function (s) { return [s.id, s.title]; }));
+      line("Backdrop", "The animated scene behind the conversation. One drawn only for light or dark is off in the other.", pick(o.backdrop, "Backdrop", scenes, function (v) { set("backdrop", v, 'select[aria-label="Backdrop"]'); }));
+      toggle("frostPanel", "Frost the message panel", "Blur what is behind the whole area around the message box.");
+      toggle("frostField", "Frost the input field", "Blur only behind the box you type in.");
+      toggle("animations", "Animations", "Moving backdrops and loading spinners.");
+    }
+    function draw() {
+      if (!panel.isConnected) return;
+      var scroll = panel.scrollTop;
+      panel.textContent = "";
+      if (!state) {
+        panel.appendChild(el("h1", "", "Themes"));
+        if (stuck) banner("Could not load your themes: " + stuck, "Try again", sync);
+        else panel.appendChild(el("div", "cdx-empty", "Loading..."));
+        return;
+      }
+      var cur = detail && byId(detail);
+      if (cur) detailView(cur); else if (options) optionsView(); else listView();
+      panel.scrollTop = scroll;
+    }
+    resume = null;
+    draw();
+    refresh().then(sync); // sync downloads the themes the first time the page is opened
+  }
+
+  var pages = (window.__cdxNavPages = window.__cdxNavPages || []);
+  if (!pages.some(function (p) { return p.kind === "themes"; })) pages.push({ kind: "themes", label: "Themes", icon: [["path", { d: PALETTE, fill: "none", stroke: "currentColor", "stroke-width": "1.7", "stroke-linejoin": "round" }, {}]], render: render });
+  return "themes page installed";
+})();

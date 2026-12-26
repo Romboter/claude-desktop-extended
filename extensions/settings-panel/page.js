@@ -625,21 +625,6 @@
     function refresh() { return call("list").then(function (d) { data = d; draw(); }, fail); }
     function change(promise) { promise.then(refresh, function (e) { toast(msg(e), true); refresh(); }); }
 
-    // The native dropdown list paints its own background; give it the page's colors or it comes out white on white.
-    function themed(sel) {
-      var bg = "", ink = getComputedStyle(sel).color;
-      for (var n = sel; n && n.nodeType === 1; n = n.parentElement) { // first opaque surface behind the select
-        var c = getComputedStyle(n).backgroundColor;
-        if (c && c !== "transparent" && !/(,|\/)\s*0(\.\d+)?\)$/.test(c)) { bg = c; break; }
-      }
-      var rgb = (ink.match(/[\d.]+/g) || []).map(Number), light = rgb[0] + rgb[1] + rgb[2] > 384; // light text means a dark page
-      if (!bg) bg = light ? "rgb(38,38,36)" : "rgb(255,255,255)";
-      sel.style.colorScheme = light ? "dark" : "light";
-      [].forEach.call(sel.options, function (o) { o.style.backgroundColor = bg; o.style.color = ink; });
-      return sel;
-    }
-    // Every dropdown on the page, an extension's own included: paint it as it takes focus, before the list opens.
-    panel.addEventListener("focusin", function (e) { if (e.target.tagName === "SELECT") themed(e.target); });
     function sw(on, disabled, label, onClick) {
       var b = el("button", "cdx-sw");
       b.setAttribute("role", "switch");
@@ -1409,14 +1394,16 @@
     return { cell: cell, control: control };
   }
 
-  // One clone per NAV_ITEMS entry, each carrying the kind that picks its panel.
+  // One clone per nav entry, each carrying the kind that picks its panel. Other extensions add entries by
+  // pushing { kind, label, icon, render(panel, target) } to window.__cdxNavPages.
   function makeItems(template) {
-    return NAV_ITEMS.map(function (spec) {
+    return NAV_ITEMS.concat(window.__cdxNavPages || []).map(function (spec) {
       var item = makeItem(template, spec.label, spec.icon);
       // Only the rows whose label had to be shortened carry one: a tooltip that
       // repeats the label it is on is noise.
       if (spec.tooltip) item.control.setAttribute("title", spec.tooltip);
       item.kind = spec.kind;
+      item.render = spec.render;
       return item;
     });
   }
@@ -1740,6 +1727,20 @@
     return (p.r * 0.299 + p.g * 0.587 + p.b * 0.114) < 128;
   }
 
+  // The native dropdown list paints its own background; give it the page's colors or it comes out white on white.
+  function themed(sel) {
+    var bg = "", ink = getComputedStyle(sel).color;
+    for (var n = sel; n && n.nodeType === 1; n = n.parentElement) { // first opaque surface behind the select
+      var c = getComputedStyle(n).backgroundColor;
+      if (c && c !== "transparent" && !/(,|\/)\s*0(\.\d+)?\)$/.test(c)) { bg = c; break; }
+    }
+    var rgb = (ink.match(/[\d.]+/g) || []).map(Number), light = rgb[0] + rgb[1] + rgb[2] > 384; // light text means a dark page
+    if (!bg) bg = light ? "rgb(38,38,36)" : "rgb(255,255,255)";
+    sel.style.colorScheme = light ? "dark" : "light";
+    [].forEach.call(sel.options, function (o) { o.style.backgroundColor = bg; o.style.color = ink; });
+    return sel;
+  }
+
   function paintSurface(panel) {
     var node = panel;
     var surface = "";
@@ -1851,11 +1852,16 @@
       toast("Claude's Settings layout has changed, so the Extensions page cannot open. Check for an update.", true);
       return;
     }
+    // Another page's late redraws must not land on this one: it gets a panel of its own.
+    if (mounted.panel && mounted.kind !== kind) { mounted.panel.remove(); mounted.panel = null; pane.style.display = mounted.paneDisplay; }
+    mounted.kind = kind;
     if (!mounted.panel) {
       mounted.pane = pane;
       mounted.paneDisplay = pane.style.display;
       pane.style.display = "none";
       mounted.panel = el("div", "cdbx-panel");
+      // Every dropdown on every page: paint it as it takes focus, before the list opens.
+      mounted.panel.addEventListener("focusin", function (e) { if (e.target.tagName === "SELECT") themed(e.target); });
       // A click on a headline label replays the quick sheen sweep; nothing else.
       mounted.panel.addEventListener("click", function (ev) {
         var t = ev.target;
@@ -1874,7 +1880,7 @@
       paintSurface(mounted.panel);
     }
     selectOurs(item.control);
-    var render = renderExtensions;
+    var render = item.render || renderExtensions;
     render(mounted.panel, target);
     if (!target) mounted.panel.scrollTop = 0;
   }

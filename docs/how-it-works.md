@@ -12,6 +12,7 @@ The patcher adds one `require` of our loader to the app, on the user's PC. Every
 | `build/` | dev build, and the Linux `.deb` |
 | `scripts/` | release checks and boot tests |
 | `tests/` | unit and DOM tests, plus one test extension per hook |
+| `dev/` | development tools, not in releases; `dev/drive/` runs scripts inside a dev build |
 
 ### Inside `loader/`
 
@@ -30,6 +31,18 @@ The patcher adds one `require` of our loader to the app, on the user's PC. Every
 - `settings-panel`: the Extensions page in Settings
 - `about-version`: shows the version in About
 - `update-button`: shows the update button at once
+- `themes`: the Themes page and the Ctrl+Shift+T picker
+
+### Themes
+
+`themes/engine.js` puts the active theme on the app's own pages with `insertCSS`, never on third-party pages.
+Pop-outs are `about:blank` windows whose `opener` is null, so they are noted when an app page creates them
+(`did-create-window`). A backdrop scene is inline SVG whose `<style>` would apply to the whole page, so
+`css.js` holds its selectors and keyframe names to the backdrop. A scene drawn only for light or only for dark is off
+in the other mode. Themes are data, downloaded as one
+hash-checked zip; `CDX_THEMES_URL` points at another index. The choice is kept in `cdx-themes.json` in the
+data folder. A preview is the same painting with a palette held in memory (and `mode.js` holding the pages' `data-mode` to match); its bar (`bar.html`) is a view of its own
+over the window, which the engine never themes. `extensions/themes/NOTICE` has the licences of the ported files.
 
 ## Hooks
 
