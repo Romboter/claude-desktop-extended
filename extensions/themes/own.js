@@ -91,4 +91,4 @@ function watch(dir, onChange, { delay = 300 } = {}) {
   return { close() { closed = true; clearTimeout(timer); inner?.close(); outer?.close(); } };
 }
 
-module.exports = { load, remove, watch };
+module.exports = { load, remove, watch, isMap, slug };

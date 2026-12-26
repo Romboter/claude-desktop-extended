@@ -214,4 +214,4 @@ function meta(rootDir, id) { // -> source.json, or null
 
 const installed = (rootDir, id) => meta(rootDir, id)?.version || null;
 
-module.exports = { INDEX_URL, fetchIndex, download, parseRepo, installRepo, repoChanged, installed, meta };
+module.exports = { bytes, unpack, refusal, INDEX_URL, fetchIndex, download, parseRepo, installRepo, repoChanged, installed, meta };

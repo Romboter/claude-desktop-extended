@@ -48,8 +48,8 @@ const saved = () => JSON.parse(fs.readFileSync(cfgFile, "utf8"));
     row("tinted", "tinted-theming", false, null, "https://github.com/tinted-theming/schemes"),
     row("noctalia", "Noctalia", false, null, "https://github.com/noctalia-dev/community-palettes"),
   ];
-  const mine = { ...row("own", "Added by you", true, null), local: true };
-  assert.deepStrictEqual(s.sources, [...builtin(null), mine]);
+  const mine = ["own", "added"].map((id) => ({ ...row(id, "Added by you", true, null), local: true }));
+  assert.deepStrictEqual(s.sources, [...builtin(null), ...mine]);
   assert.deepStrictEqual(s.themes, []);
   assert(s.scenes.some((x) => x.id === "aurora"));
 
@@ -60,10 +60,10 @@ const saved = () => JSON.parse(fs.readFileSync(cfgFile, "utf8"));
   t = boot(online);
   const [a, b] = await Promise.all([t.c.sync(), t.c.sync()]); // two pages opening at once
   assert.deepStrictEqual(a, b);
-  assert.deepStrictEqual(a.sources, [...builtin("v1"), mine]);
+  assert.deepStrictEqual(a.sources, [...builtin("v1"), ...mine]);
   assert.deepStrictEqual(a.themes.map((x) => x.id), ["claude/catppuccin-mocha", "claude/gta-vi"]); // hidden left out
   const gta = a.themes[1];
-  assert.deepStrictEqual(Object.keys(gta), ["id", "title", "description", "tags", "light", "dark", "version", "author", "repository", "info", "changelog", "backdrop"]);
+  assert.deepStrictEqual(Object.keys(gta), ["id", "title", "description", "tags", "light", "dark", "version", "author", "repository", "info", "changelog", "backdrop", "removable", "update"]);
   assert.strictEqual(gta.title, "GTA VI");
   // seven swatches: surface, text, accent, pro, danger, warning, success
   const vars = read("gta-vi").light, hex = require("../extensions/themes/css").hslHex;
@@ -293,6 +293,7 @@ const saved = () => JSON.parse(fs.readFileSync(cfgFile, "utf8"));
   assert.deepStrictEqual([s.previous, s.missing], ["", ""]);
 
   await sourceKinds();
+  await addedThemes();
   await approval();
   fs.rmSync(userData, { recursive: true, force: true });
   console.log("themes main ok");
@@ -569,7 +570,82 @@ async function sourceKinds() {
   fs.writeFileSync(path.join(dir, "cdx-themes.json"), JSON.stringify({ on: 3, repos: [{ id: "../x", title: "x", url: "https://github.com/a/b" }, null] }));
   boot2();
   s = await call("state");
-  assert.deepStrictEqual(s.sources.map((x) => x.id), ["claude", "tinted", "noctalia", "own"]);
+  assert.deepStrictEqual(s.sources.map((x) => x.id), ["claude", "tinted", "noctalia", "own", "added"]);
   assert.strictEqual(src(s, "claude").on, true);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+// ---------- themes added by link and zip ----------
+async function addedThemes() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cdx-themes-add-"));
+  const theme = (title, rule) => JSON.stringify({ title, dark: { "--bg-000": "0 0% 1%" }, customCss: rule });
+  const web = new Map([["https://x/t.json", theme("Linked", ".v1{}")]]);
+  const fetchFn = async (u) => (web.has(u) ? new Response(web.get(u)) : new Response("", { status: 404 }));
+  const picked = path.join(dir, "z.zip");
+  fs.writeFileSync(picked, zip([["theme.json", Buffer.from(theme("Zipped", ".z{}"))]]));
+  let choice = { canceled: true, filePaths: [] };
+  const opened = [], trashed = [];
+  const electron = {
+    app: Object.assign(new EventEmitter(), { getPath: () => dir }),
+    nativeTheme: Object.assign(new EventEmitter(), { shouldUseDarkColors: false }),
+    systemPreferences: { getAnimationSettings: () => ({ prefersReducedMotion: false }) },
+    webContents: { getAllWebContents: () => [] },
+    BrowserWindow: { fromWebContents: () => null },
+    dialog: { showOpenDialog: async (o) => { assert.deepStrictEqual(o.filters[0].extensions, ["zip"]); return choice; } },
+    shell: { openPath: async (p) => { opened.push(p); return ""; }, trashItem: async (f) => { trashed.push(path.basename(f)); fs.rmSync(f); } },
+  };
+  const channels = {};
+  main.start({ handle: (n, f) => (channels[n] = (...a) => f({}, ...a)), log() {}, dataDir: () => path.join(dir, "data") }, electron, fetchFn);
+  const call = (n, ...a) => channels[n](...a);
+  const at = (s, id) => s.themes.find((t) => t.id === id);
+
+  await call("state");
+  for (const bad of ["http://x/t.json", "https://x/t.txt", "", 5]) await assert.rejects(async () => call("add", bad), /paste a GitHub repo/);
+  await assert.rejects(async () => call("add", "https://github.com/no/repo"), /private/); // a repo link goes to the repos
+  let s = await call("add", "https://x/t.json");
+  assert.deepStrictEqual([at(s, "added/t").removable, at(s, "added/t").update], [true, false]);
+  assert.strictEqual((await call("addZip")).themes.length, 1); // cancelled
+  choice = { canceled: false, filePaths: [picked] };
+  s = await call("addZip");
+  assert(at(s, "added/z"));
+  // custom CSS from either route asks first
+  for (const id of ["added/t", "added/z"]) {
+    s = await call("apply", id);
+    assert.deepStrictEqual([s.ask && s.ask.id, s.active === id], [id, false]);
+    s = await call("approveCss", id, true, s.ask.css);
+    assert.strictEqual(s.active, id);
+  }
+
+  // a changed link offers an update and writes nothing until asked
+  web.set("https://x/t.json", theme("Linked 2", ".v2{}"));
+  web.set(require("../extensions/themes/sources").INDEX_URL, JSON.stringify({ version: 1, sources: [] }));
+  await call("apply", "added/t");
+  s = await call("sync");
+  assert.deepStrictEqual([at(s, "added/t").title, at(s, "added/t").update, at(s, "added/z").update], ["Linked", true, false]);
+  s = await call("update", "added/t");
+  assert.deepStrictEqual([at(s, "added/t").title, at(s, "added/t").update, s.ask && s.ask.css], ["Linked 2", false, ".v2{}"]);
+  web.delete("https://x/t.json");
+  s = await call("sync"); // a failed check is silent
+  assert.strictEqual(at(s, "added/t").update, false);
+  await assert.rejects(async () => call("update", "added/t"), /404/);
+  assert(at(await call("state"), "added/t"));
+  await assert.rejects(async () => call("update", "added/nope"), /unknown theme/);
+
+  // removing keeps the favorite and the answer; removing the active theme goes back to Claude default
+  await call("favorite", "added/t", true);
+  s = await call("removeTheme", "added/t");
+  assert.deepStrictEqual([s.active, s.missing, s.favorites, at(s, "added/t")], ["", "", ["added/t"], undefined]);
+  assert(JSON.parse(fs.readFileSync(path.join(dir, "cdx-themes.json"), "utf8")).cssApproved["added/t"]);
+  await assert.rejects(async () => call("apply", "added/t"), /unknown theme/);
+
+  s = await call("openFolder");
+  assert.deepStrictEqual(opened, [path.join(dir, "themes.d")]);
+  fs.writeFileSync(path.join(dir, "themes.d", "x.json"), theme("Own"));
+  await new Promise((r) => setTimeout(r, 1000)); // the folder watch
+  await call("apply", "own/x");
+  s = await call("removeTheme", "own/x");
+  assert.deepStrictEqual([trashed, s.active, s.missing, at(s, "own/x")], [["x.json"], "", "", undefined]);
+  await assert.rejects(async () => call("removeTheme", "own/x"), /unknown theme/);
+  await assert.rejects(async () => call("removeTheme", "claude/a"), /cannot be removed/);
   fs.rmSync(dir, { recursive: true, force: true });
 }

@@ -6,6 +6,7 @@ const crypto = require("crypto");
 const store = require("./store");
 const sources = require("./sources");
 const own = require("./own");
+const added = require("./added");
 const css = require("./css");
 const colors = require("./colors");
 const { createEngine } = require("./engine");
@@ -16,7 +17,7 @@ const BUILTIN = [
   { id: "noctalia", title: "Noctalia", url: "https://github.com/noctalia-dev/community-palettes" },
 ];
 // the user's own themes: always on, never downloaded
-const LOCAL = [{ id: "own", title: "Added by you" }];
+const LOCAL = [{ id: "own", title: "Added by you" }, { id: "added", title: "Added by you" }];
 // the fork quick picker's set: surface, text, accent, pro, danger, warning, success
 const SWATCHES = ["--bg-000", "--text-000", "--accent-brand", "--accent-pro-100", "--danger-100", "--warning-100", "--success-100"];
 const FEW_SWATCHES = ["surface", "text", "accent", "pro", "danger", "warning", "success"];
@@ -100,6 +101,8 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
       info: https(t.info),
       changelog,
       backdrop: String((backdrop && (typeof backdrop === "string" ? backdrop : backdrop.scene || backdrop.id || "custom")) || ""),
+      removable: LOCAL.some((s) => id.startsWith(s.id + "/")),
+      update: !!updates[id],
     };
   }
 
@@ -166,7 +169,7 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
 
   // Downloads what is missing. Our own catalog updates itself; the others only say there is an update.
   // A failed update check is silent when a copy is installed.
-  async function refresh(wanted) {
+  async function refresh(wanted, links) {
     let index = null, offline = null;
     if (wanted.some((s) => !s.removable)) try { index = await sources.fetchIndex(sources.INDEX_URL, fetchFn); } catch (e) { offline = e; }
     for (const s of wanted) {
@@ -186,9 +189,10 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
         else updates[s.id] = latest !== have;
       } catch (e) { failed(s.id, e); }
     }
+    if (links) await checkLinks();
     return reload();
   }
-  const sync = () => pending || (pending = queue(() => refresh(list().filter((s) => isOn(s.id)))).finally(() => { pending = null; }));
+  const sync = () => pending || (pending = queue(() => refresh(list().filter((s) => isOn(s.id)), true)).finally(() => { pending = null; }));
 
   async function setSource(id, on) {
     find(id);
@@ -198,7 +202,71 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
     return queue(() => (sources.installed(root, id) ? state() : refresh([find(id)])));
   }
 
+  // ---------- themes added by link or zip ----------
+  const linked = () => [...themes.keys()].filter((id) => id.startsWith("added/"));
+  const linkOf = (id) => { try { return added.origin(root, id).url; } catch { return ""; } };
+  async function checkLinks() {
+    const seen = new Map(); // one link can bring many themes
+    for (const id of linked()) {
+      const url = linkOf(id);
+      delete updates[id];
+      if (!url) continue;
+      if (!seen.has(url)) seen.set(url, await added.changed(root, id, fetchFn).catch(() => false));
+      updates[id] = seen.get(url);
+    }
+  }
+  async function updateTheme(id) {
+    const url = linkOf(id);
+    if (!url) throw new Error("unknown theme " + String(id));
+    const same = linked().filter((x) => linkOf(x) === url);
+    await added.fromLink(url, root, fetchFn); // a failure keeps the old copy
+    for (const x of same) delete updates[x];
+    return reload();
+  }
+
+  const add = (link) => {
+    let repo = null;
+    try { repo = sources.parseRepo(link); } catch {}
+    if (repo) return addRepo(repo.url);
+    return queue(async () => { await added.fromLink(link, root, fetchFn); return reload(); });
+  };
+
+  async function addZip(sender) {
+    const opts = { properties: ["openFile"], filters: [{ name: "Zip files", extensions: ["zip"] }] };
+    const win = electron.BrowserWindow.fromWebContents(sender);
+    const pick = await (win ? electron.dialog.showOpenDialog(win, opts) : electron.dialog.showOpenDialog(opts));
+    const file = !pick.canceled && pick.filePaths[0];
+    if (!file) return state();
+    return queue(async () => {
+      if (fs.statSync(file).size > 20 * 1024 * 1024) throw new Error("zip is over 20 MB");
+      added.fromZip(fs.readFileSync(file), root, "", path.basename(file, path.extname(file)));
+      return reload();
+    });
+  }
+
+  async function openFolder() {
+    fs.mkdirSync(ownDir, { recursive: true });
+    const failure = await electron.shell.openPath(ownDir);
+    if (failure) throw new Error(failure);
+    return state();
+  }
+
+  // The favorite and the CSS answer stay, for when the theme comes back.
+  const removeTheme = (id) => queue(async () => {
+    if (typeof id === "string" && id.startsWith("own/")) await own.remove(ownDir, loaded, id, (f) => electron.shell.trashItem(f));
+    else if (typeof id === "string" && id.startsWith("added/")) added.remove(root, id);
+    else throw new Error("this theme cannot be removed");
+    delete updates[id];
+    if (asking === id) asking = "";
+    if (cfg.active === id) cfg.active = "";
+    if (cfg.previous === id) cfg.previous = "";
+    save();
+    if (preview && preview.id === id) await cancel();
+    return reload();
+  });
+
   const update = (id) => queue(async () => {
+    if (typeof id === "string" && id.startsWith("added/")) return updateTheme(id);
     const s = find(id);
     delete errors[id];
     try {
@@ -353,6 +421,10 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
   handle("addRepo", (_c, url) => addRepo(url));
   handle("removeRepo", (_c, id) => removeRepo(id));
   handle("update", (_c, id) => update(id));
+  handle("add", (_c, link) => add(link));
+  handle("addZip", (c) => addZip(c.sender));
+  handle("openFolder", () => openFolder());
+  handle("removeTheme", (_c, id) => removeTheme(id));
   handle("apply", (_c, id) => apply(id));
   handle("approveCss", (_c, id, yes, seen) => approveCss(id, yes === true, seen));
   handle("back", () => apply(cfg.previous));
