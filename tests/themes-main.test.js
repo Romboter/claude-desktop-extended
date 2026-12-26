@@ -101,6 +101,7 @@ const saved = () => JSON.parse(fs.readFileSync(cfgFile, "utf8"));
       insertCSS: async () => "k", removeInsertedCSS: async () => {}, executeJavaScript: async (x) => js.push(x) });
     fs.writeFileSync(cfgFile, JSON.stringify({ active: "claude/gta-vi" }));
     boot(offline, [page], reduced);
+    await tick();
     assert.strictEqual(/__CDB_SPINNER_SPEC=[^\n]*"animation"/.test(js.at(-1)), !reduced);
   }
 

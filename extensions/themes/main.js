@@ -5,6 +5,7 @@ const path = require("path");
 const store = require("./store");
 const sources = require("./sources");
 const css = require("./css");
+const colors = require("./colors");
 const { createEngine } = require("./engine");
 
 const SOURCES = [{ id: "claude", title: "Claude Extended" }];
@@ -17,7 +18,11 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
   const root = api.dataDir();
   const cfg = store.readConfig(cfgFile);
   const errors = {};
-  let themes = store.loadThemes(root), pending = null;
+  let themes = new Map(), pending = null;
+  // Few-color themes need the helper, an ES module, so the first load waits for it and so does every channel.
+  const ready = colors.ready().then(() => { themes = store.loadThemes(root); });
+  const after = (fn) => async (...args) => { await ready; return fn(...args); };
+  const handle = (name, fn) => api.handle(name, after(fn));
   let preview = null; // {id, mode, sender, win, view, place}: held in memory only, so a restart forgets it
 
   const save = () => store.writeConfig(cfgFile, cfg);
@@ -179,18 +184,18 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
     sender.executeJavaScript("window.__cdxThemesReopen && window.__cdxThemesReopen(" + JSON.stringify(back) + ")").catch((e) => api.log("could not return to the theme:", e.message));
   }
 
-  api.handle("preview", (c, id, mode, from) => startPreview(c.sender, id, mode, from));
-  api.handle("state", () => state());
-  api.handle("sync", () => sync());
-  api.handle("apply", (_c, id) => apply(id));
-  api.handle("back", () => apply(cfg.previous));
-  api.handle("favorite", (_c, id, on) => {
+  handle("preview", (c, id, mode, from) => startPreview(c.sender, id, mode, from));
+  handle("state", () => state());
+  handle("sync", () => sync());
+  handle("apply", (_c, id) => apply(id));
+  handle("back", () => apply(cfg.previous));
+  handle("favorite", (_c, id, on) => {
     const rest = cfg.favorites.filter((x) => x !== id);
     cfg.favorites = on && themes.has(id) ? rest.concat(id) : rest;
     save();
     return state();
   });
-  api.handle("options", async (_c, patch) => {
+  handle("options", async (_c, patch) => {
     const p = patch || {};
     for (const k of ["animations", "frostPanel", "frostField"]) if (typeof p[k] === "boolean") cfg[k] = p[k];
     if (p.backdrop === "" || p.backdrop === "off" || css.scenes().some((s) => s.id === p.backdrop)) cfg.backdrop = p.backdrop;
@@ -215,9 +220,9 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
         if (!picker || e.sender !== picker.webContents) throw new Error("not the picker window");
         return fn(arg);
       });
-      on("state", state);
-      on("sync", sync);
-      on("apply", apply);
+      on("state", after(state));
+      on("sync", after(sync));
+      on("apply", after(apply));
       on("close", () => picker.close());
     }
     // Its own session: the app blocks file: pages in the default one.
@@ -248,9 +253,11 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
   electron.app.on("web-contents-created", (_e, wc) => listen(wc));
   for (const wc of electron.webContents.getAllWebContents()) listen(wc);
 
-  if (missing() && themes.size) api.log("the theme " + missing() + " is not installed; using Claude default");
   engine.attach();
-  engine.apply(); // windows that are already open
+  ready.then(() => {
+    if (missing() && themes.size) api.log("the theme " + missing() + " is not installed; using Claude default");
+    return engine.apply(); // windows that are already open
+  }).catch((e) => api.log("could not load the themes:", e.message));
 }
 
 module.exports = { start };

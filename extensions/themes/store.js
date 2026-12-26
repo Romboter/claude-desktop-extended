@@ -3,6 +3,7 @@
 // (patches/core/add_feature_custom_themes.nim), MIT License.
 const fs = require("fs");
 const path = require("path");
+const colors = require("./colors");
 
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const INHERIT = ["chatFont", "spinner", "backdrop", "customCss"];
@@ -92,6 +93,8 @@ function loadThemes(rootDir) { // rootDir/<source>/<name>/theme.json -> Map "sou
       const theme = JSON.parse(fs.readFileSync(path.join(rootDir, source, name, "theme.json"), "utf8"));
       const reason = validate(theme);
       if (reason) throw new Error(reason);
+      // A few-color mode needs colors.ready() first. It throws on a color it can't use.
+      for (const m of ["light", "dark"]) if (colors.isFew(theme[m])) theme[m] = colors.expand(theme[m], m === "dark");
       themes.set(id, theme);
     } catch (e) { log("skipping theme " + id + ": " + e.message); }
   }
