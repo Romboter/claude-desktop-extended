@@ -3,9 +3,8 @@
 // Everything downloaded is untrusted data: it is only read, checked, converted or copied.
 const fs = require("fs");
 const path = require("path");
-const cp = require("child_process");
 const crypto = require("crypto");
-const { inspectTree, unzipCommand } = require("../../loader/install");
+const { inspectTree, unzip } = require("../../loader/install");
 const { validate } = require("./store");
 const { fromBase16, fromNoctalia } = require("./convert");
 
@@ -49,7 +48,7 @@ function unpack(buf, dir) {
   const zip = dir + ".zip";
   fs.writeFileSync(zip, buf);
   fs.mkdirSync(dir);
-  try { cp.execFileSync(...unzipCommand(zip, dir), { stdio: "pipe", timeout: 30000 }); }
+  try { unzip(zip, dir); }
   catch (e) { throw new Error("could not unpack the zip: " + String(e.stderr || e.message).slice(0, 200)); }
   inspectTree(dir);
   return dir;
