@@ -20,6 +20,12 @@ const z = (files) => zip(files.map(([n, c]) => [n, Buffer.from(c)]));
   web.set("https://x/pack.json?raw=1", `{"themes":{"A":${theme("A")},"B":${theme("B")}}}`);
   assert.deepStrictEqual(await added.fromLink("https://x/pack.json?raw=1", root, fetchFn), ["added/a", "added/b"]);
 
+  // a link to a file's page on GitHub fetches the file itself
+  web.set("https://raw.githubusercontent.com/a/b/main/t/My%20Blob.json", theme("Blob"));
+  assert.deepStrictEqual(await added.fromLink("https://github.com/a/b/blob/main/t/My%20Blob.json?plain=1", root, fetchFn), ["added/my-blob"]);
+  assert.strictEqual(read("my-blob", "origin.json").url, "https://raw.githubusercontent.com/a/b/main/t/My%20Blob.json");
+  added.remove(root, "added/my-blob");
+
   // a zip: theme.json at the top, or themes/<name>/theme.json
   web.set("https://x/top.zip", z([["theme.json", theme("Top")], ["CHANGELOG.md", "# 1"]]));
   assert.deepStrictEqual(await added.fromLink("https://x/top.zip", root, fetchFn), ["added/top"]);

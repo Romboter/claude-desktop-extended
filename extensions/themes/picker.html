@@ -28,6 +28,7 @@
   .strip i { width: 8px; height: 8px; border-radius: 50%; }
   #note { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; color: #9a9aa5; }
   #note button { padding: 4px 12px; }
+  #problems { margin: 0 0 12px; color: #9a9aa5; }
   #ask pre { max-height: 50vh; overflow: auto; padding: 12px; border: 1px solid #2c2c35; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
   #ask button { padding: 6px 14px; margin-right: 8px; }
   footer { padding: 10px 20px; border-top: 1px solid #2c2c35; color: #75757f; font-size: 12px; }
@@ -37,7 +38,8 @@
 <header><input id="search" type="search" placeholder="Search themes" aria-label="Search themes" autocomplete="off" spellcheck="false"></header>
 <main>
   <p id="note" role="status" hidden><span></span><button type="button" hidden>Retry</button></p>
-  <div id="ask" hidden><strong></strong><p>This theme comes from a repo you added. Its CSS can hide or disguise parts of Claude, permission prompts included.</p><pre tabindex="0"></pre><button type="button">Apply without CSS</button><button type="button">Allow CSS</button></div>
+  <p id="problems" hidden></p>
+  <div id="ask" hidden><strong></strong><p>This theme comes from a repo, link or zip you added. Its CSS can hide or disguise parts of Claude, permission prompts included.</p><pre tabindex="0"></pre><button type="button">Apply without CSS</button><button type="button">Allow CSS</button></div>
   <div id="grid"></div>
 </main>
 <footer>Enter applies &middot; Esc or Ctrl+Shift+T closes</footer>
@@ -99,6 +101,9 @@
       list.forEach(function (t) { grid.appendChild(card(t, t.gone ? "its source is off or removed" : count[t.title.toLowerCase()] > 1 && t.id ? sourceName(t) : "")); });
       if (!list.length && !text) text = "No themes match";
     }
+    var n = (state && state.errors || []).length, problems = document.getElementById("problems");
+    problems.textContent = n === 1 ? "1 theme file has problems" : n + " theme files have problems";
+    problems.hidden = !n;
     say.textContent = text;
     note.hidden = !text;
     retry.hidden = !(broken && !syncing);

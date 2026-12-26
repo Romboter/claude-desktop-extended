@@ -28,6 +28,7 @@
     var at = document.activeElement || document.body;
     at.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true, cancelable: true }));
   }
+  var NO_OVERLAY = "To use your wallpaper's colors, have your tool write a theme with \"hidden\": true into the themes folder.";
   var query = "", show = "all", tag = "", from = "", link = "", toastNode = null, toastTimer = null; // filters last as long as the window
 
   function el(tag_, cls, text) { var n = document.createElement(tag_); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
@@ -66,7 +67,7 @@
   }
 
   function render(panel) {
-    var state = null, detail = resume, options = false, sources = false, syncing = true, stuck = null, working = {};
+    var state = null, detail = resume, options = false, sources = false, syncing = true, stuck = null, working = {}, confirming = null;
     function refresh() { return call("state").then(function (s) { state = s; draw(); }, function (e) { stuck = msg(e); draw(); }); }
     function sync() {
       syncing = true; stuck = null; draw();
@@ -80,8 +81,11 @@
       });
     }
     function byId(id) { return id === "" ? CLAUDE : state.themes.filter(function (t) { return t.id === id; })[0]; }
-    var sourceOf = function (t) { return t.id.split("/")[0]; };
-    function sourceRank(t) { var i = state.sources.map(function (s) { return s.id; }).indexOf(sourceOf(t)); return i < 0 ? state.sources.length : i; }
+    // your own themes come from two places (the folder; links and zips) and are shown as one group
+    var group_ = function (id) { return id === "own" || id === "added" ? "own" : id; };
+    var sourceOf = function (t) { return group_(t.id.split("/")[0]); };
+    var mine = function (t) { return !!t.id && sourceOf(t) === "own"; };
+    function sourceRank(t) { var i = state.sources.map(function (s) { return group_(s.id); }).indexOf(sourceOf(t)); return i < 0 ? state.sources.length : i; }
     function sourceName(t) { var s = state.sources[sourceRank(t)]; return s ? s.title : sourceOf(t); }
     function problem(s) { return s.installed ? "Could not update the themes: " + s.error : NETWORK.test(s.error) ? OFFLINE : "Could not download the themes: " + s.error; }
     function apply(t, focus) {
@@ -136,6 +140,32 @@
     function preview(t, mode, from) {
       call("preview", t.id, mode, from).then(closeSettings, function (e) { toast(msg(e), true); });
     }
+    function updateButton(t) {
+      var b = button("cdx-btn", working[t.id] ? "Updating..." : "Update", function () {
+        working[t.id] = 1; draw();
+        send(["update", t.id], function () { delete working[t.id]; draw(); });
+      });
+      b.disabled = !!working[t.id];
+      return b;
+    }
+    function removeButton(t) {
+      var b = button("cdx-link", "Remove", function () {
+        confirming = t.id; draw();
+        var n = panel.querySelector(".cdx-confirm button"); if (n) n.focus();
+      });
+      b.setAttribute("aria-label", "Remove " + t.title);
+      return b;
+    }
+    function confirmBox(t) {
+      var box = el("div", "cdx-banner cdx-inask cdx-confirm");
+      box.appendChild(el("span", "", "Remove " + t.title + "?" + (state.active === t.id ? " The app will go back to Claude default." : "")));
+      box.appendChild(button("cdx-btn", "Cancel", function () { confirming = null; draw(); }));
+      box.appendChild(button("cdx-btn cdx-danger", "Remove", function () {
+        confirming = null;
+        send(["removeTheme", t.id], function () { if (detail === t.id) { detail = null; draw(); } });
+      }));
+      return box;
+    }
     function row(t, clash) {
       var on = state.active === t.id, real = t.id && !t.gone;
       var r = el("div", "cdx-lrow cdx-trow" + (on ? " cdx-active" : "") + (real ? "" : " cdx-static"));
@@ -155,7 +185,9 @@
       } else top.appendChild(el("span", "cdx-tname", t.title)); // nothing more to read about Claude's own look, or a gone one
       mid.appendChild(top);
       if (t.description) mid.appendChild(el("div", "cdx-ldesc", t.description));
+      if (t.removable) mid.appendChild(removeButton(t));
       r.appendChild(mid);
+      if (t.update) r.appendChild(updateButton(t));
       r.appendChild(swatches(t));
       if (real) {
         var eye = button("cdx-eye", null, function () { preview(t, "", "list"); });
@@ -172,7 +204,7 @@
       if (query && text.indexOf(query.toLowerCase()) < 0) return false;
       if (tag && (t.tags || []).indexOf(tag) < 0) return false;
       if (from && (!t.id || sourceOf(t) !== from)) return false;
-      return show !== "fav" || isFav(t);
+      return show === "mine" ? mine(t) : show !== "fav" || isFav(t);
     }
     var rank = function (t) { return t.id === state.active ? 0 : !t.id ? 1 : isFav(t) ? 2 : 3; };
     // The active theme may come from a source that is off or removed. It stays applied, so it stays listed.
@@ -196,7 +228,9 @@
       var sorted = ordered(), list = sorted.list, count = {}, groups = {}, last = -1;
       all().forEach(function (t) { var k = t.title.toLowerCase(); count[k] = (count[k] || 0) + 1; });
       state.themes.forEach(function (t) { groups[sourceOf(t)] = 1; });
-      if (!list.length) box.appendChild(el("div", "cdx-empty", "No themes match"));
+      var none = show === "mine" && !state.themes.some(mine); // the add controls take the list's place
+      box.hidden = none && !list.length;
+      if (!list.length && !none) box.appendChild(el("div", "cdx-empty", "No themes match"));
       list.forEach(function (t) {
         if (rank(t) === 3 && Object.keys(groups).length > 1 && sorted.at(t) !== last) {
           last = sorted.at(t);
@@ -204,6 +238,7 @@
           box.appendChild(el("div", "cdx-lgroup", s ? s.title : sourceOf(t)));
         }
         box.appendChild(row(t, t.id && count[t.title.toLowerCase()] > 1));
+        if (confirming === t.id && t.removable) box.appendChild(confirmBox(t));
       });
       var radios = [].slice.call(box.querySelectorAll('[role="radio"]'));
       var stop = radios.filter(function (r) { return r.getAttribute("aria-checked") === "true"; })[0] || radios[0];
@@ -260,6 +295,7 @@
       acts.appendChild(button("cdx-btn", "Options", function () { options = true; draw(); }));
       head.appendChild(acts);
       panel.appendChild(head);
+      (state.errors || []).forEach(function (e) { banner(e.file + ": " + e.message, "Open themes folder", function () { send(["openFolder"]); }); });
       if (state.missing) banner("The theme " + state.missing + " is no longer available, so Claude default is showing.");
       var broken = state.sources.filter(function (s) { return s.error; })[0];
       if (syncing) { if (!state.themes.length) panel.appendChild(el("div", "cdx-desc", "Downloading themes...")); }
@@ -268,13 +304,19 @@
       var tags = [];
       state.themes.forEach(function (t) { (t.tags || []).forEach(function (x) { if (tags.indexOf(x) < 0) tags.push(x); }); });
       if (tag && tags.indexOf(tag) < 0) tag = "";
-      var have = state.sources.filter(function (s) { return state.themes.some(function (t) { return sourceOf(t) === s.id; }); });
+      var have = state.sources.filter(function (s) { return group_(s.id) === s.id && state.themes.some(function (t) { return sourceOf(t) === s.id; }); });
+      if (!have.some(function (s) { return s.id === "own"; }) && state.themes.some(mine)) have.push({ id: "own", title: "Added by you" });
       if (from && !have.some(function (s) { return s.id === from; })) from = "";
       var bar = el("div", "cdx-bar"), q = el("input", "cdx-in cdx-search"), box = el("div", "cdx-lrows");
       q.placeholder = "Search themes"; q.value = query; q.setAttribute("aria-label", q.placeholder);
       q.addEventListener("input", function () { query = q.value; group(box); });
+      var empty = el("div");
+      var offer = function () {
+        empty.textContent = "";
+        if (show === "mine" && !state.themes.some(mine)) addForm(empty);
+      };
       bar.appendChild(q);
-      bar.appendChild(pick(show, "Show", [["all", "All"], ["fav", "Favorites"]], function (v) { show = v; group(box); }));
+      bar.appendChild(pick(show, "Show", [["all", "All"], ["fav", "Favorites"], ["mine", "Added by you"]], function (v) { show = v; group(box); offer(); }));
       bar.appendChild(pick(from, "Source", [["", "All sources"]].concat(have.map(function (s) { return [s.id, s.title]; })), function (v) { from = v; group(box); }));
       bar.appendChild(pick(tag, "Tag", [["", "Any tag"]].concat(tags.sort().map(function (x) { return [x, x]; })), function (v) { tag = v; group(box); }));
       panel.appendChild(bar);
@@ -282,6 +324,8 @@
       box.setAttribute("aria-label", "Theme");
       group(box);
       panel.appendChild(box);
+      offer();
+      panel.appendChild(empty);
     }
     function crumb(current, back) {
       var c = button("cdx-crumb", null, back);
@@ -314,11 +358,14 @@
       h.appendChild(star(t));
       head.appendChild(h);
       acts.appendChild(links(t));
+      if (t.update) acts.appendChild(updateButton(t));
+      if (t.removable) acts.appendChild(removeButton(t));
       var use = button("cdx-btn cdx-primary cdx-apply", state.active === t.id ? "Applied" : "Apply", function () { apply(t, ".cdx-crumb"); });
       use.disabled = state.active === t.id;
       acts.appendChild(use);
       head.appendChild(acts);
       panel.appendChild(head);
+      if (confirming === t.id) panel.appendChild(confirmBox(t));
       var pair = el("div", "cdx-mocks");
       pair.appendChild(mock(t, "Light", t.light));
       pair.appendChild(mock(t, "Dark", t.dark));
@@ -357,6 +404,10 @@
       toggle("frostPanel", "Frost the message panel", "Blur what is behind the whole area around the message box.");
       toggle("frostField", "Frost the input field", "Blur only behind the box you type in.");
       toggle("animations", "Animations", "Moving backdrops and loading spinners.");
+      var over = state.overlays || [];
+      // a chosen overlay that is no longer there matches no option, so the list shows Off
+      line("Colors from wallpaper", over.length ? "Lay the colors of another theme over the active one." : NO_OVERLAY,
+        pick(o.overlay, "Colors from wallpaper", [["", "Off"]].concat(over.map(function (x) { return [x.id, x.title]; })), function (v) { set("overlay", v, 'select[aria-label="Colors from wallpaper"]'); }));
     }
     function sourcesView() {
       crumb("Sources", function () { sources = false; draw(); });
@@ -365,7 +416,7 @@
       var rows = el("div", "cdx-lrows cdx-srcrows");
       // one change at a time per source; the page is redrawn when it answers
       var change = function (id, args, focus) { working[id] = 1; draw(); send(args, function () { delete working[id]; draw(); var n = focus && panel.querySelector(focus); if (n) n.focus({ preventScroll: true }); }); };
-      state.sources.forEach(function (s) {
+      state.sources.filter(function (s) { return !s.local; }).forEach(function (s) {
         var r = el("div", "cdx-lrow cdx-static"), mid = el("div", "cdx-lmid"), at = '[data-source="' + s.id + '"]';
         r.setAttribute("data-source", s.id);
         mid.appendChild(el("div", "cdx-name", s.title));
@@ -390,27 +441,35 @@
         rows.appendChild(r);
       });
       panel.appendChild(rows);
-      panel.appendChild(el("h2", "cdx-h2", "Add a repo"));
-      panel.appendChild(el("div", "cdx-sub", "A GitHub repo with a theme index, base16 schemes or Noctalia palettes. It is not reviewed."));
+      panel.appendChild(el("h2", "cdx-h2", "Add your own"));
+      addForm(panel);
+    }
+    // one field for a repo or a theme file, then the two ways that need no link
+    function addForm(into) {
+      into.appendChild(el("div", "cdx-sub", "A GitHub repo (theme index, base16 schemes or Noctalia palettes) or a link to a .json, .jsonc or .zip theme. Neither is reviewed."));
       var form = el("div", "cdx-bar"), input = el("input", "cdx-in cdx-url");
-      input.placeholder = "https://github.com/owner/name"; input.value = link; input.setAttribute("aria-label", "Repo link");
+      input.placeholder = "Add a repo or theme link"; input.value = link; input.setAttribute("aria-label", input.placeholder);
       input.addEventListener("input", function () { link = input.value; });
       var add = function () {
         if (working[""] || !link.trim()) return;
         working[""] = 1; draw();
-        call("addRepo", link.trim()).then(function () { link = ""; toast("Repo added."); }, function (e) { toast(msg(e), true); })
+        call("add", link.trim()).then(function () { link = ""; toast("Added."); }, function (e) { toast(msg(e), true); })
           .then(function () { delete working[""]; return refresh(); });
       };
       input.addEventListener("keydown", function (e) { if (e.key === "Enter") add(); });
       var go = button("cdx-btn", working[""] ? "Adding..." : "Add", add);
       go.disabled = !!working[""];
       form.appendChild(input); form.appendChild(go);
-      panel.appendChild(form);
+      into.appendChild(form);
+      var more = el("div", "cdx-macts");
+      more.appendChild(button("cdx-btn", "Add a zip", function () { send(["addZip"]); }));
+      more.appendChild(button("cdx-btn", "Open themes folder", function () { send(["openFolder"]); }));
+      into.appendChild(more);
     }
     // CSS from an added repo can hide parts of the app, so it is shown and asked about before it applies
     function askView(q) {
       panel.appendChild(el("h1", "", "Allow custom CSS from " + q.title + "?"));
-      panel.appendChild(el("div", "cdx-desc", "This theme comes from a repo you added. Its CSS can hide or disguise parts of Claude, permission prompts included."));
+      panel.appendChild(el("div", "cdx-desc", "This theme comes from a repo, link or zip you added. Its CSS can hide or disguise parts of Claude, permission prompts included."));
       var code = el("pre", "cdx-css", q.css);
       code.tabIndex = 0;
       panel.appendChild(code);

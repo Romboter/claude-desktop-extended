@@ -105,7 +105,11 @@ function fromZip(buf, root, url, fallback = "theme") {
   });
 }
 
-async function fromLink(url, root, fetchFn) { // -> ids
+// the page GitHub shows for a file -> the file itself
+const raw = (url) => String(url).trim().replace(/^https:\/\/github\.com\/([^/?#]+\/[^/?#]+)\/blob\/([^?#]+).*$/, "https://raw.githubusercontent.com/$1/$2");
+
+async function fromLink(link, root, fetchFn) { // -> ids
+  const url = raw(link);
   const { type, stem } = kind(url), buf = await sources.bytes(url, fetchFn);
   if (type === "zip") return fromZip(buf, root, url, stem);
   const data = jsonc.parse(buf.toString("utf8"));

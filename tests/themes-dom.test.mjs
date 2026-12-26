@@ -199,12 +199,12 @@ const DRIVER = String.raw`
     ok(called("update", "tinted") && !btn("Update", line("tinted")), "Update updates that source");
     calls.length = 0; sw("noctalia").click(); await sleep(150);
     ok(called("source", "noctalia", true) && sw("noctalia").getAttribute("aria-checked") === "true", "the switch turns a source on");
-    var link = $('input[aria-label="Repo link"]');
+    var link = $('input[aria-label="Add a repo or theme link"]');
     link.value = "nope"; link.dispatchEvent(new Event("input")); btn("Add").click(); await sleep(150);
-    ok(/^that is not a GitHub repo link/.test(document.querySelector(".cdbx-toast-bad").textContent) && $('input[aria-label="Repo link"]').value === "nope", "a refusal is shown and the link kept");
-    link = $('input[aria-label="Repo link"]'); link.value = "https://github.com/b/more"; link.dispatchEvent(new Event("input"));
+    ok(/^that is not a GitHub repo link/.test(document.querySelector(".cdbx-toast-bad").textContent) && $('input[aria-label="Add a repo or theme link"]').value === "nope", "a refusal is shown and the link kept");
+    link = $('input[aria-label="Add a repo or theme link"]'); link.value = "https://github.com/b/more"; link.dispatchEvent(new Event("input"));
     calls.length = 0; btn("Add").click(); await sleep(150);
-    ok(called("addRepo", "https://github.com/b/more") && line("more") && $('input[aria-label="Repo link"]').value === "", "Add adds the repo and clears the field");
+    ok(called("add", "https://github.com/b/more") && line("more") && $('input[aria-label="Add a repo or theme link"]').value === "", "Add adds the repo and clears the field");
     calls.length = 0; btn("Remove", line("more")).click(); await sleep(150);
     ok(called("removeRepo", "more") && !line("more"), "Remove removes it");
 
@@ -229,6 +229,67 @@ const DRIVER = String.raw`
     await open();
     q = $("input.cdx-search"); q.value = "theme 69"; q.dispatchEvent(new Event("input")); q.value = ""; q.dispatchEvent(new Event("input"));
     ok($$(".cdx-trow").length === 701 && getComputedStyle($$(".cdx-trow")[500]).contentVisibility === "auto", "700 themes are listed, off-screen rows are not painted");
+
+    // ---------- your own themes ----------
+    var locals = [src("own", "Added by you", { local: true, installed: null }), src("added", "Added by you", { local: true, installed: null })];
+    Object.assign(S, { active: "added/zip", favorites: ["own/gone"], errors: [{ file: "<b>bad</b>.json", message: "line 3: <i>no</i>" }, { file: "two.json", message: "@import" }], overlays: [],
+      sources: [src("claude", "Claude Extended")].concat(locals),
+      themes: [th("claude/gruvbox", "Gruvbox"), Object.assign(th("own/mine", "Mine"), { removable: true }), Object.assign(th("added/zip", "Zip"), { removable: true, update: true })] });
+    await open();
+    var banners = $$(".cdx-banner");
+    ok(banners.length === 2 && banners[0].querySelector("span").textContent === "<b>bad</b>.json: line 3: <i>no</i>" && !$(".cdx-banner b") && !$(".cdx-banner i"), "each broken theme file is named, as text");
+    calls.length = 0; btn("Open themes folder", banners[0]).click(); await sleep(150);
+    ok(called("openFolder"), "with a way to the folder");
+    ok([].map.call($('select[aria-label="Source"]').options, function (o) { return o.textContent; }).join() === "All sources,Claude Extended,Added by you", "your themes are one source");
+    var mine = $('select[aria-label="Show"]'); mine.value = "mine"; mine.dispatchEvent(new Event("change"));
+    ok(names() === "Zip,Mine" && heads() === "Added by you", "show Added by you: " + names() + " / " + heads());
+    var row = function (n) { return nameOf(n).closest(".cdx-lrow"); };
+    var rm = function (n) { return row(n).querySelector('[aria-label="Remove ' + n + '"]'); };
+    mine.value = "all"; mine.dispatchEvent(new Event("change"));
+    ok(rm("Mine") && rm("Zip") && !rm("Gruvbox"), "only your themes have Remove");
+    calls.length = 0; btn("Update", row("Zip")).click(); await sleep(150);
+    ok(called("update", "added/zip") && !btn("Update", row("Zip")) && !$(".cdx-crumb"), "Update updates the theme");
+    calls.length = 0; rm("Zip").click(); await sleep(100);
+    ok(!called("removeTheme") && /The app will go back to Claude default\./.test($(".cdx-confirm").textContent) && !$(".cdx-crumb"), "Remove asks first, and says what happens to the applied theme");
+    btn("Cancel", $(".cdx-confirm")).click(); await sleep(100);
+    ok(!$(".cdx-confirm") && !called("removeTheme"), "Cancel keeps it");
+    rm("Mine").click(); await sleep(100);
+    ok(!/Claude default/.test($(".cdx-confirm").textContent), "no such warning for another theme");
+    btn("Remove", $(".cdx-confirm")).click(); await sleep(150);
+    ok(called("removeTheme", "own/mine") && !nameOf("Mine") && !$(".cdx-confirm"), "one confirmation removes it");
+    nameOf("Zip").click(); await sleep(100);
+    calls.length = 0; $('[aria-label="Remove Zip"]').click(); await sleep(100);
+    btn("Remove", $(".cdx-confirm")).click(); await sleep(150);
+    ok(called("removeTheme", "added/zip") && !$(".cdx-crumb"), "details have Remove too, and the list comes back");
+
+    mine = $('select[aria-label="Show"]'); mine.value = "mine"; mine.dispatchEvent(new Event("change"));
+    var field = function () { return $('input[aria-label="Add a repo or theme link"]'); };
+    ok(field() && btn("Add a zip") && btn("Open themes folder") && !/No themes match/.test(panel.textContent) && !$(".cdx-lrows .cdx-in"), "with none of your own, the list offers to add some");
+    calls.length = 0; btn("Add a zip").click(); await sleep(150);
+    ok(called("addZip"), "Add a zip");
+    field().value = "https://github.com/a/t"; field().dispatchEvent(new Event("input"));
+    calls.length = 0; field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await sleep(150);
+    ok(called("add", "https://github.com/a/t") && !called("addRepo"), "the field takes a link");
+    mine = $('select[aria-label="Show"]'); mine.value = "all"; mine.dispatchEvent(new Event("change"));
+    ok(!field(), "and is gone with the filter");
+
+    S.sources = [src("claude", "Claude Extended")].concat(locals);
+    await open(); btn("Sources").click(); await sleep(100);
+    ok($$("[data-source]").length === 1 && $$('[role="switch"]').length === 1, "no switch for your own themes");
+    ok($$("input").length === 1 && field() && btn("Add") && btn("Add a zip") && btn("Open themes folder"), "one link field, a zip button and the folder");
+    calls.length = 0; btn("Open themes folder").click(); await sleep(150);
+    ok(called("openFolder"), "Open themes folder");
+
+    await open(); btn("Options").click(); await sleep(100);
+    var over = function () { return $('select[aria-label="Colors from wallpaper"]'); };
+    var folderHint = "To use your wallpaper's colors, have your tool write a theme with \"hidden\": true into the themes folder.";
+    ok(over() && over().options.length === 1 && over().value === "" && panel.textContent.indexOf(folderHint) >= 0, "no overlay yet: Off, and how to get one");
+    S.overlays = [{ id: "own/wall", title: "<b>Wall</b>" }]; S.options.overlay = "own/deleted";
+    await open(); btn("Options").click(); await sleep(100);
+    ok(over().options.length === 2 && over().value === "" && !$("option b") && panel.textContent.indexOf(folderHint) < 0, "a chosen overlay that is gone shows as Off");
+    calls.length = 0; over().value = "own/wall"; over().dispatchEvent(new Event("change")); await sleep(150);
+    ok(called("options", { overlay: "own/wall" }) && over().value === "own/wall", "choosing an overlay");
+    delete S.errors; delete S.overlays;
 
     // ---------- the custom CSS question ----------
     var ask = { id: "schemes/evil", title: "Evil", css: "body{display:none} /* <img src=x> */" };
@@ -281,9 +342,11 @@ window.cdx = { invoke: function (ext, ch) {
   if (ch === "options") Object.assign(s.options, a[0]);
   var one = function () { return s.sources.filter(function (x) { return x.id === a[0]; })[0]; };
   if (ch === "source") one().on = a[1];
-  if (ch === "update") one().update = false;
+  if (ch === "update" && one()) one().update = false;
   if (ch === "removeRepo") s.sources = s.sources.filter(function (x) { return x.id !== a[0]; });
-  if (ch === "addRepo") {
+  if (ch === "removeTheme") { s.themes = s.themes.filter(function (x) { return x.id !== a[0]; }); if (s.active === a[0]) s.active = ""; }
+  if (ch === "update" && s.themes.some(function (x) { return x.id === a[0]; })) s.themes.forEach(function (x) { if (x.id === a[0]) x.update = false; });
+  if (ch === "add") {
     if (!/^https:\/\/github\.com\//.test(a[0])) return Promise.reject(new Error("Error invoking remote method 'cdx:invoke': Error: that is not a GitHub repo link"));
     var name = a[0].split("/").pop();
     s.sources.push({ id: name, title: name, on: true, installed: "v1", update: false, removable: true, url: a[0], error: null });
@@ -345,6 +408,8 @@ lines.push(...picker2({ active: "", missing: "", sources: [], themes: [pt("schem
   "var q=document.getElementById('ask');ok(!q.hidden&&document.getElementById('grid').hidden&&document.querySelector('#ask pre').textContent==='a{}<img src=x>'&&!q.querySelector('img'),'the picker asks, CSS as text');" +
   "ok(document.activeElement.textContent==='Apply without CSS','safe answer focused');window.cdxThemes.approveCss=function(i,y,c){window.__calls.push(['approveCss',i,y,c]);delete window.__s.ask;return window.cdxThemes.state()};" +
   "document.activeElement.click();await new Promise(function(r){setTimeout(r,100)});ok(JSON.stringify(window.__calls)==='[[\"approveCss\",\"schemes/evil\",false,\"a{}<img src=x>\"]]'&&q.hidden&&!document.getElementById('grid').hidden,'and answers: '+JSON.stringify(window.__calls));", "picker-ask"));
+lines.push(...picker2({ active: "", missing: "", sources: [src("own", "Added by you"), src("added", "Added by you")], themes: [pt("own/mine", "Mine"), pt("added/zip", "Zip")], errors: [{ file: "a.json", message: "x" }, { file: "b.json", message: "y" }] },
+  "ok(text('.card .title').join()==='Claude default,Mine,Zip','the picker lists your own themes');var l=document.getElementById('problems');ok(!l.hidden&&l.textContent==='2 theme files have problems','and counts broken files: '+l.textContent);", "picker-own"));
 const bad = lines.filter((l) => l.startsWith("FAIL"));
 console.log("[themes] " + (lines.length - bad.length) + "/" + lines.length + (bad.length ? "\n" + bad.join("\n") : ""));
 process.exit(bad.length ? 1 : 0);
