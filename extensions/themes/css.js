@@ -28,7 +28,7 @@ if(!decls.length)continue;
 if(who==="claude"&&(style.background||style.border))decls.push("padding:var(--cds-message-bubble-pad-y,8px) var(--cds-message-bubble-pad-x,12px)!important");
 const sel="[data-mode="+mode+"] "+MESSAGES[who];
 out+=sel+"{"+decls.join(";")+"}";
-if(style.color)out+=sel+" :is(p,li,h1,h2,h3,h4,h5,h6,strong,em,blockquote,td,th){color:"+style.color+"!important}";
+if(style.color)out+=sel+" :is(p,li,h1,h2,h3,h4,h5,h6,strong,em,blockquote,td,th,a){color:"+style.color+"!important}";
 }
 return out;
 }

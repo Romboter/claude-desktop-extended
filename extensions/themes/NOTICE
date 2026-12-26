@@ -5,6 +5,8 @@ Copyright (c) 2026 Patrick Jaja:
   css.js, engine.js, store.js, main.js, picker.html, picker-preload.js  (ported)
   spinner.js, backdrop.js, scenes.js                                    (copied unchanged)
 
+jsonc.js, own.js, added.js, sources.js, convert.js and colors.js are this project's own.
+
 The 20 animated scenes in scenes.js that claude-desktop-extra took from Anthropic's theme-examples plugin
 are under the Apache License, Version 2.0, below. css.js holds their selectors and keyframe names to the
 backdrop when it builds a theme, and leaves a single-mode scene off in the other mode; the file itself is unchanged.

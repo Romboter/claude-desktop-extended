@@ -59,6 +59,8 @@ Find them in **Settings → Extensions**.
 
 The page's **Sources** button turns on more: tinted-theming (base16 and base24) and Noctalia, both off to start, or a GitHub repo you add by link. Each downloads when you turn it on and then works offline. Added repos are not reviewed, and their custom CSS asks before it applies.
 
+Your own themes go in the `themes.d` folder of the app's data folder (**Open themes folder** on the page), as JSON or JSONC files; saving one shows within a second. You can also add a theme by a link to a `.json`, `.jsonc` or `.zip` file, or from a zip. A theme marked `"hidden": true` that names a few colors can be laid over the active one under **Options → Colors from wallpaper**, so a wallpaper tool only has to rewrite that file.
+
 Core features are built in. Everything else lives in a separate catalog repo, `claude-desktop-extended-extensions`, so a broken extension never holds up a release.
 
 > The catalog is private for now, so **Browse catalog** does not work yet.

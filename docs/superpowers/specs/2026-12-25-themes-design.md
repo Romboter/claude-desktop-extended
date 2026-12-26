@@ -25,12 +25,11 @@ Recolor and restyle the whole Claude app from a Themes page that works like the 
 | Spinner | The theme replaces the loading glyph (pulse, spin, bounce or two-frame flip). Switching away restores Claude's. |
 | Backdrop | An animated scene behind the conversation. Any scene can be pinned over any theme, or turned off. A scene drawn for only light or only dark is off in the other mode, pinned or not. |
 | Chat font and custom CSS | Applied and removed with the theme. |
-| Message styling | Optional: bubble color, shape, border, shadow and text style for your messages and Claude's. Phase 2. |
-| Code colors | Optional code highlighting theme for light and dark. Phase 2. |
+| Message styling | Optional `messageStyle`, top level or per mode: `user` and `claude`, each with `background`, `color` (both `#rrggbb`), `radius`, `border`, `shadow`, `fontStyle`, `fontWeight`. A pair under 4.5:1 is refused. A set `color` covers the message's text and links. |
 | Your own themes | JSON or JSONC files in `<userData>/themes.d/`, one theme per file or a `themes` map. Comments survive when the app writes to a file. |
-| Overlay | A second theme whose colors sit on top of the active one. This is how wallpaper tools drive colors. Phase 2. |
+| Overlay | A `hidden` theme in `themes.d/` naming only the colors it changes, flat or per mode, in hex: `surface`, `text`, `accent`, `pro`, `danger`, `success`, `warning` or any `--` variable. Chosen under Options; nothing else of it is used. This is how wallpaper tools drive colors. |
 | `hidden` | Usable as a base or overlay, not listed. |
-| Live reload | A change in `themes.d/` shows within about a second. A tool can also ask the app to reload. |
+| Live reload | A change in `themes.d/` shows within about a second. A tool asks for a reload by writing any file there, such as `themes.d/reload`. |
 | Frosted message input | Two switches: frost the outer panel, or only the input field. |
 | Quick picker | Ctrl+Shift+T in any window: search, swatches, click to apply. It lists every theme from the sources that are on. It works even if the Settings page fails to appear. |
 
@@ -80,24 +79,24 @@ A second type of theme, run by its own Claude mod.
 | Phase | What it adds | Done when |
 |---|---|---|
 | 1 | Engine, Themes page, quick picker, our 57 themes: palettes, `extends`, `hidden`, spinners, backdrops, chat font, custom CSS, frosted input, animations | Every one of the 57 restyles every window in light and dark on Windows; Claude default leaves no trace; with reduced motion on, nothing animates |
-| 2 | tinted-theming, Noctalia, repos you add, update checks, your own themes (`themes.d/`, link, zip), live reload, colors from wallpaper, CSS approval, duplicate names, message styling, code colors, submission guide | A source that is off shows nothing; an edit in `themes.d/` appears without a restart; a remote `url()` or script is refused; a base16 repo added by link lists its themes and shows "Update" after a new commit |
-| 3 | CUTEPKQ palette packs, then art themes | An art theme keeps its animation in the Code tab, and switching away disables its mod |
+| 2 | tinted-theming, Noctalia, repos you add, update checks, your own themes (`themes.d/`, link, zip), live reload, colors from wallpaper, CSS approval, duplicate names, message styling, submission guide | A source that is off shows nothing; an edit in `themes.d/` appears without a restart; a remote `url()` or script is refused; a base16 repo added by link lists its themes and shows "Update" after a new commit |
+| 3 | CUTEPKQ palette packs, the mod color format, then art themes | An art theme keeps its animation in the Code tab, and switching away disables its mod |
 
 ## One painter
 
 Our engine colors the whole app for color themes, the Code tab included. It does not hand their colors to Claude's own mod theming (`$.theme.set`). Art themes are the exception.
 
 - **Why:** a test mod on 2026-12-25 left the side panel and Chat unthemed. The app also rejects a whole mod theme when some text is under 3:1 contrast.
-- **Format:** the engine also reads the mod color format, so mod palettes convert without hand work.
+- **Format:** reading the mod color format, so mod palettes convert without hand work, is phase 3.
 
 ## Colors
 
 A theme gives a few colors (surfaces, text, accent, danger, success, warning) and the engine derives the full set of about 100. Any single color can be overridden.
 
-- **Phase:** the helper, the few-color format and converting the fork's themes to it are phase 2. Phase 1 keeps the fork's variables as they are.
+- **Phase:** the helper and the few-color format are phase 2. The fork's themes keep their variables; converting them showed no visible benefit.
 - **Mapping:** the helper's ramps are mapped to our variables (`--bg-100`, `--text-000`, ...) by the table in `extensions/themes/colors.js`, not to the app's `--cds-*` names.
 - **Derivation:** bundle Claude's `make-colors.js`, unchanged, so our shades match mods exactly. Update it by copying the new file; it changes between Claude builds.
-- **Used:** when we publish, and in the app for your own themes and downloaded sources.
+- **Used:** in the app, for your own themes and downloaded sources.
 - **One vocabulary:** `overrides` uses the app's variable names (`--bg-100`, ...), the same as the fork's themes, and is laid over what the helper derives.
 - **To prove first, in phase 1:** that the engine can apply the helper's color names in the app, Chat and the side panel included, and that converted fork themes look as they did.
 - **Test result, 2026-12-25 (Windows):** the fork's CSS themed the Code tab, sidebar and title area. Setting `--cds-neutral-N` from the helper's `gray-N` values left the app almost entirely stock, so the mapping goes from the helper's names to our variables.
@@ -155,7 +154,7 @@ Surveyed 2026-12-25: 189 themes from 34 repos, all MIT or Apache-2.0.
 
 - **Theme engine:** a required extension (`core: true`) built into `claude-desktop-extended`. It is listed under Required on the Extensions page, where it cannot be turned off, and it adds the Themes entry to Settings. This widens the repo rule that features live in the catalog, so update that rule.
 - **Themes:** a new repo, `claude-desktop-extended-themes`, with a hash-pinned `index.json` and one zip per theme, like the extensions catalog.
-- **A theme package:** `theme.json` and `CHANGELOG.md`. Fields: `name`, `title`, `version`, `description` (optional), `author`, `tags`, `repository`, `info`, `light`, `dark` (the few colors), and optionally `overrides`, `extends`, `spinner`, `backdrop`, `chatFont`, `messageStyle`, `codeTheme`, `customCss`, `hidden`.
+- **A theme package:** `theme.json` and `CHANGELOG.md`. Fields: `name`, `title`, `version`, `description` (optional), `author`, `tags`, `repository`, `info`, `light`, `dark` (the few colors), and optionally `overrides`, `extends`, `spinner`, `backdrop`, `chatFont`, `messageStyle`, `customCss`, `hidden`.
 - **Catalog entries** also carry the swatch colors: seven per mode (`--bg-000`, `--text-000`, `--accent-brand`, `--accent-pro-100`, `--danger-100`, `--warning-100`, `--success-100`; grey when a theme lacks one). Swatches draw the first as the tile, the second as a line and the rest as dots.
 - The fork's Gaming, Linux and Scenes sections become tags.
 - Scenes that several themes share ship with the engine. A backdrop used by one theme ships inside that theme.

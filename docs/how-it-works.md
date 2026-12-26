@@ -44,7 +44,13 @@ Themes are data. `sources.js` downloads them: the index's own bundles are hash-c
 repos you add are read at a commit, and a failed download keeps the old copy. `CDX_THEMES_URL` points at another
 index. A theme that gives only a few colors (surface, text, accent, ...) is expanded on your PC: `make-colors.mjs`
 lays out the color ramps and the table in `colors.js` picks a stop for each variable the app reads. CSS from an added
-repo applies only after you allow that exact text. The choice is kept in `cdx-themes.json` in the
+repo, link or zip applies only after you allow that exact text.
+
+Your own themes are two more sources. `own.js` reads `themes.d/` in the app's data folder and watches it: any
+write there, a file named `reload` included, loads it again and repaints. A file that does not parse keeps what it
+last held and is named on the page. `added.js` installs link and zip themes, all of a download or none of it. An
+overlay is merged into the active theme's colors before painting, and `messageStyle` becomes extra rules in
+`css.js`. The choice is kept in `cdx-themes.json` in the
 data folder. A preview is the same painting with a palette held in memory (and `mode.js` holding the pages' `data-mode` to match); its bar (`bar.html`) is a view of its own
 over the window, which the engine never themes. `extensions/themes/NOTICE` has the licences of the ported files.
 

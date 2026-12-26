@@ -54,6 +54,7 @@ assert(frost({ frostPanel: true }).includes(":is([data-chat-input-container],[da
   const rule = all.split("[data-mode=light] " + CLAUDE + "{")[1].split("}")[0];
   for (const d of ["color:#eeeeee", "border:1px solid #ff0000", "box-shadow:0 0 4px rgba(0,0,0,0.5)", "font-style:italic", "font-weight:600", "padding:"]) assert(rule.includes(d), d);
   assert(all.includes(CLAUDE + " :is(p,li,"), "text in the message takes the color too");
+  assert(/:is\([^)]*,a\)\{color:#eeeeee/.test(all), "links too: the accent can vanish on a bubble color");
   // before the theme's own CSS, so that can still change it
   const own = sheet({ ...styled({ user: { radius: "4px" } }), customCss: ".mine{}" });
   assert(own.indexOf(USER) < own.indexOf(".mine{}"));
