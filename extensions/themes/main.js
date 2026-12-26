@@ -143,6 +143,13 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
     return apply(id); // saves
   }
 
+  // so Options can say why the chosen scene is not on screen
+  function sceneLeftOff() {
+    if (!cfg.active || missing()) return {};
+    const hidden = css.hiddenBackdrop(store.resolve(cfg.active, themes), { backdrop: cfg.backdrop, dark: electron.nativeTheme.shouldUseDarkColors });
+    return hidden ? { backdropHidden: hidden } : {};
+  }
+
   const state = () => ({
     active: missing() ? "" : cfg.active,
     previous: cfg.previous,
@@ -158,6 +165,7 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
     overlays: overlays(),
     errors: loaded.errors.slice(),
     ...ask(),
+    ...sceneLeftOff(),
   });
 
   // ---------- sources ----------
@@ -445,7 +453,7 @@ function start(api, electron = require("electron"), fetchFn = (u) => fetch(u, { 
   handle("options", async (_c, patch) => {
     const p = patch || {};
     for (const k of ["animations", "frostPanel", "frostField"]) if (typeof p[k] === "boolean") cfg[k] = p[k];
-    if (p.backdrop === "" || p.backdrop === "off" || css.scenes().some((s) => s.id === p.backdrop)) cfg.backdrop = p.backdrop;
+    if (p.backdrop === "" || p.backdrop === "off" || css.scenes().some((s) => s.id === p.backdrop || s.twin === p.backdrop)) cfg.backdrop = p.backdrop;
     if (p.overlay === "" || typeof p.overlay === "string" && isOverlay(p.overlay)) cfg.overlay = p.overlay;
     save();
     await engine.apply();

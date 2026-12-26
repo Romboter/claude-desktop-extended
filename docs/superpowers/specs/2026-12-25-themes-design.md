@@ -23,7 +23,7 @@ Recolor and restyle the whole Claude app from a Themes page that works like the 
 | Palettes | A `light` and a `dark` set of a few colors, with any single color overridable (see Colors). |
 | `extends` | A theme builds on another, per mode. Chains are allowed, cycles ignored. A missing base is named, not fetched. |
 | Spinner | The theme replaces the loading glyph (pulse, spin, bounce or two-frame flip). Switching away restores Claude's. |
-| Backdrop | An animated scene behind the conversation. Any scene can be pinned over any theme, or turned off. A scene drawn for only light or only dark is off in the other mode, pinned or not. |
+| Backdrop | An animated scene behind the conversation. Any scene can be pinned over any theme, or turned off. A scene drawn for only light or only dark is off in the other mode, pinned or not; a scene with a twin drawn for the other mode switches to it, so the pair is one choice. The list is grouped by the modes each scene draws, and Options says when the one that would apply draws nothing. |
 | Chat font and custom CSS | Applied and removed with the theme. |
 | Message styling | Optional `messageStyle`, top level or per mode: `user` and `claude`, each with `background`, `color` (both `#rrggbb`), `radius`, `border`, `shadow`, `fontStyle`, `fontWeight`. A pair under 4.5:1 is refused. A set `color` covers the message's text and links. |
 | Your own themes | JSON or JSONC files in `<userData>/themes.d/`, one theme per file or a `themes` map. Comments survive when the app writes to a file. |

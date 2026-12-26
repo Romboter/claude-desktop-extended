@@ -102,6 +102,18 @@ const saved = () => JSON.parse(fs.readFileSync(cfgFile, "utf8"));
   assert.deepStrictEqual(s.options, { backdrop: "aurora", animations: true, frostPanel: true, frostField: false, overlay: "" });
   s = await t.c.options({ backdrop: "../x" });
   assert.strictEqual(s.options.backdrop, "aurora");
+  // the pinned scene is drawn for dark only, and Claude is light
+  assert(!("backdropHidden" in s)); // Claude default draws no backdrop at all
+  s = await t.c.apply("claude/gta-vi");
+  assert.deepStrictEqual(s.backdropHidden, { title: "Aurora", mode: "dark" });
+  t.electron.nativeTheme.shouldUseDarkColors = true;
+  assert(!("backdropHidden" in (await t.c.state())));
+  t.electron.nativeTheme.shouldUseDarkColors = false;
+  s = await t.c.options({ backdrop: "night-reef" }); // either twin is a valid choice
+  assert.strictEqual(s.options.backdrop, "night-reef");
+  assert(!("backdropHidden" in s));
+  await t.c.options({ backdrop: "aurora" });
+  await t.c.apply("");
 
   // the system asks for reduced motion: the spinner arrives without its animation
   for (const reduced of [false, true]) {

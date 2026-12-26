@@ -288,8 +288,28 @@ function scoped(svg) {
 }
 
 // Scenes with a single drawing, by that drawing, so one a theme borrowed for a slot is still recognised.
-const oneMode = new Map(globalThis.__cdbBackdropScenes.list().map((s) => globalThis.__cdbBackdropScenes.get(s.id))
-  .filter((s) => !s.lightSvg && !s.darkSvg).map((s) => [s.svg, s.window]));
+const registry = globalThis.__cdbBackdropScenes;
+const oneMode = new Map(registry.list().map((s) => registry.get(s.id)).filter((s) => !s.lightSvg && !s.darkSvg).map((s) => [s.svg, s]));
+
+// A scene drawn only for the other mode is washed out and hard to read over. Its twin is the same scene drawn
+// for this one, so that shows in its place; with no twin, nothing does. -> {backdrop, hidden: scene left off}
+function forMode(backdrop, dark) {
+  const drawn = backdrop && ((dark ? backdrop.darkSvg : backdrop.lightSvg) || backdrop.svg);
+  const one = oneMode.get(drawn);
+  if (!one || one.window !== (dark ? "light" : "dark")) return { backdrop };
+  const twin = one.twin && registry.buildSpec(one.twin);
+  if (!twin) return { backdrop: null, hidden: one };
+  // the glass follows the drawing, unless the theme chose its own
+  const glass = JSON.stringify(backdrop.glass) === JSON.stringify(registry.buildSpec(one.id).glass) ? twin.glass : backdrop.glass;
+  return { backdrop: { ...backdrop, id: twin.id, title: twin.title, svg: twin.svg, lightSvg: null, darkSvg: null, glass } };
+}
+
+// The scene that would apply but draws nothing in this mode: {title, mode it does draw in}, or null.
+function hiddenBackdrop(theme, opts) {
+  if (!theme) return null;
+  const { hidden } = forMode(__cdb_resolveBackdrop({ activeBackdrop: opts.backdrop || "" }, theme).spec, !!opts.dark);
+  return hidden ? { title: hidden.title, mode: hidden.window } : null;
+}
 
 // theme: resolved (no "extends"). -> {css, chrome, spinner, backdrop}, or null if it has no colors.
 function build(theme, opts) {
@@ -299,14 +319,18 @@ function build(theme, opts) {
   if (!out) return null;
   let spinner = JSON.parse(out.spinnerJson);
   if (spinner && opts.animations === false) { spinner = { ...spinner }; delete spinner.animation; delete spinner.paths2; }
-  let backdrop = JSON.parse(out.backdropJson);
-  // A scene drawn only for the other mode is washed out and hard to read over, so it is left off.
-  const drawn = backdrop && ((opts.dark ? backdrop.darkSvg : backdrop.lightSvg) || backdrop.svg);
-  if (oneMode.get(drawn) === (opts.dark ? "light" : "dark")) backdrop = null;
+  const { backdrop } = forMode(JSON.parse(out.backdropJson), !!opts.dark);
   for (const k of ["svg", "lightSvg", "darkSvg"]) if (backdrop && typeof backdrop[k] === "string") backdrop[k] = scoped(backdrop[k]);
   return { css: out.css + (opts.animations === false ? STILL : ""), chrome: out.chrome, spinner, backdrop };
 }
 
-const scenes = () => globalThis.__cdbBackdropScenes.list().map((s) => ({ id: s.id, title: s.title }));
+// One entry per scene: a twin pair is listed under its light id. mode: "light", "dark" or "both".
+const scenes = () => registry.list().filter((s) => !(s.twin && s.window === "dark")).map((s) => ({
+  id: s.id,
+  // the one pair whose names do not say they are one
+  title: s.id === "honu-lagoon" ? s.title + " / " + registry.get(s.twin).title : s.title,
+  mode: s.twin ? "both" : s.window,
+  ...(s.twin ? { twin: s.twin } : {}),
+}));
 
-module.exports = { build, scenes, customCss: __cdb_customCss, hslHex: __cdb_hslHex };
+module.exports = { build, scenes, hiddenBackdrop, customCss: __cdb_customCss, hslHex: __cdb_hslHex };

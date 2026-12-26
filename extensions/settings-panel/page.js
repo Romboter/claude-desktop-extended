@@ -1737,7 +1737,7 @@
     var rgb = (ink.match(/[\d.]+/g) || []).map(Number), light = rgb[0] + rgb[1] + rgb[2] > 384; // light text means a dark page
     if (!bg) bg = light ? "rgb(38,38,36)" : "rgb(255,255,255)";
     sel.style.colorScheme = light ? "dark" : "light";
-    [].forEach.call(sel.options, function (o) { o.style.backgroundColor = bg; o.style.color = ink; });
+    [].forEach.call(sel.querySelectorAll("option, optgroup"), function (o) { o.style.backgroundColor = bg; o.style.color = ink; });
     return sel;
   }
 

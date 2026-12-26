@@ -9,7 +9,7 @@ jsonc.js, own.js, added.js, sources.js, convert.js and colors.js are this projec
 
 The 20 animated scenes in scenes.js that claude-desktop-extra took from Anthropic's theme-examples plugin
 are under the Apache License, Version 2.0, below. css.js holds their selectors and keyframe names to the
-backdrop when it builds a theme, and leaves a single-mode scene off in the other mode; the file itself is unchanged.
+backdrop when it builds a theme, draws a scene's twin in the other mode, and leaves a single-mode scene with no twin off; the file itself is unchanged.
 
 MIT License
 

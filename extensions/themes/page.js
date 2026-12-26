@@ -16,6 +16,8 @@
   // themes.d is edited in other apps, so the page asks again when the window comes back
   var back = null;
   window.addEventListener("focus", function () { if (back) back(); });
+  // a system light/dark change moves what a backdrop draws, so it is asked again too
+  if (window.matchMedia) window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function () { if (back) back(); });
   window.__cdxThemesReopen = function (id) {
     resume = id;
     var tries = 0;
@@ -257,7 +259,13 @@
     }
     function pick(value, name, list, set) {
       var s = el("select", "cdx-in");
-      list.forEach(function (o) { var op = el("option", "", o[1]); op.value = o[0]; op.selected = value === o[0]; s.appendChild(op); });
+      var add = function (into, o) {
+        if (Array.isArray(o[1])) { // [group label, options]
+          var g = el("optgroup"); g.label = o[0]; o[1].forEach(function (x) { add(g, x); }); into.appendChild(g); return;
+        }
+        var op = el("option", "", o[1]); op.value = o[0]; op.selected = value === o[0]; into.appendChild(op);
+      };
+      list.forEach(function (o) { add(s, o); });
       s.setAttribute("aria-label", name);
       s.addEventListener("change", function () { set(s.value); });
       return s;
@@ -295,7 +303,7 @@
       // absent outside the desktop app's own pages, so there is nothing to flip there
       if (window["claude.web"] && window["claude.web"].WindowControl) acts.appendChild(modes());
       acts.appendChild(button("cdx-btn", "Sources", function () { sources = true; draw(); }));
-      acts.appendChild(button("cdx-btn", "Options", function () { options = true; draw(); }));
+      acts.appendChild(button("cdx-btn", "Options", function () { options = true; draw(); refresh(); })); // Claude's mode may have changed
       head.appendChild(acts);
       panel.appendChild(head);
       (state.errors || []).forEach(function (e) { banner(e.file + ": " + e.message, "Open themes folder", function () { send(["openFolder"]); }); });
@@ -354,7 +362,9 @@
       box.appendChild(el("figcaption", "cdx-sub", mode));
       return box;
     }
-    function backdropName(id) { var s = (state.scenes || []).filter(function (x) { return x.id === id; })[0]; return s ? s.title : id === "custom" ? "Its own animated scene" : id; }
+    // a twin pair is one entry, so a saved or theme's twin id finds it too
+    function scene(id) { return (state.scenes || []).filter(function (x) { return x.id === id || x.twin === id; })[0]; }
+    function backdropName(id) { var s = scene(id); return s ? s.title : id === "custom" ? "Its own animated scene" : id; }
     function detailView(t) {
       crumb(t.title, function () { detail = null; draw(); });
       var head = el("div", "cdx-phead"), h = el("h1", "", t.title), acts = el("div", "cdx-macts");
@@ -402,8 +412,14 @@
         b.setAttribute("data-opt", key);
         line(name, help, b);
       };
-      var scenes = [["", "Theme\u2019s own"], ["off", "Off"]].concat((state.scenes || []).map(function (s) { return [s.id, s.title]; }));
-      line("Backdrop", "The animated scene behind the conversation. One drawn only for light or dark is off in the other.", pick(o.backdrop, "Backdrop", scenes, function (v) { set("backdrop", v, 'select[aria-label="Backdrop"]'); }));
+      var scenes = [["", "Theme\u2019s own"], ["off", "Off"]];
+      [["both", "Light and dark"], ["dark", "Dark mode only"], ["light", "Light mode only"]].forEach(function (g) {
+        var list = (state.scenes || []).filter(function (s) { return (s.mode || "both") === g[0]; });
+        if (list.length) scenes.push([g[1], list.map(function (s) { return [s.id, s.title]; })]);
+      });
+      line("Backdrop", "The animated scene behind the conversation. One drawn only for light or dark is off in the other.", pick((scene(o.backdrop) || { id: o.backdrop }).id, "Backdrop", scenes, function (v) { set("backdrop", v, 'select[aria-label="Backdrop"]'); }));
+      var hidden = state.backdropHidden;
+      if (hidden) panel.lastChild.firstChild.appendChild(el("div", "cdx-desc cdx-scnote", hidden.title + " shows only in " + hidden.mode + " mode, so nothing is drawn right now."));
       toggle("frostPanel", "Frost the message panel", "Blur what is behind the whole area around the message box.");
       toggle("frostField", "Frost the input field", "Blur only behind the box you type in.");
       toggle("animations", "Animations", "Moving backdrops and loading spinners.");

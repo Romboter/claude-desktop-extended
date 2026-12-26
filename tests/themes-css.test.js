@@ -85,12 +85,41 @@ for (const { id } of css.scenes()) for (const dark of [false, true]) {
 // a scene with one drawing is off in the other mode; one with both, or a theme's own SVG, shows in both
 const shows = (backdrop, dark) => !!css.build({ ...gta, backdrop }, { ...on, dark }).backdrop;
 assert.deepStrictEqual([false, true].map((d) => shows({ scene: "aurora" }, d)), [false, true]);
-assert.deepStrictEqual([false, true].map((d) => shows({ scene: "paper-garden" }, d)), [true, false]);
+assert.deepStrictEqual([false, true].map((d) => shows({ scene: "koi-mosaic" }, d)), [true, false]);
 assert.deepStrictEqual([false, true].map((d) => shows({ scene: "gta-vi" }, d)), [true, true]);
 assert.deepStrictEqual([false, true].map((d) => shows({ svg: "<svg/>" }, d)), [true, true]);
 // what counts is the drawing on screen: nord puts a dark one in its light slot, latte pairs two that fit
 assert(!shows({ scene: "snow-pines", lightScene: "snow-pines", darkScene: "snow-pines" }, false));
 assert(shows({ scene: "paper-garden", lightScene: "paper-garden", darkScene: "paper-garden-kraft" }, true));
 assert.strictEqual(css.build(gta, { ...on, backdrop: "aurora" }).backdrop, null); // a pinned scene too
+
+// twin scenes are one backdrop: whichever is named, by a theme or pinned, the one drawn for the mode shows
+const scenesById = globalThis.__cdbBackdropScenes;
+const PAIRS = [["honu-lagoon", "night-reef"], ["halftone-dawn", "halftone-dusk"], ["plotter-tide", "plotter-tide-night"], ["dither-dunes", "dither-dunes-night"], ["paper-garden", "paper-garden-kraft"]];
+for (const [light, dark] of PAIRS) for (const named of [light, dark]) for (const mode of [false, true]) {
+  const want = mode ? dark : light, at = named + (mode ? " in dark" : " in light");
+  for (const built of [css.build({ ...gta, backdrop: named }, { ...on, dark: mode }), css.build({ ...gta, backdrop: { scene: named } }, { ...on, dark: mode }), css.build(gta, { ...on, dark: mode, backdrop: named })]) {
+    assert(built.backdrop, at);
+    assert.strictEqual(built.backdrop.id, want, at);
+    assert.deepStrictEqual(built.backdrop.glass, scenesById.get(want).glass, at);
+    assert.strictEqual(built.backdrop.svg.length > 0 && !built.backdrop.lightSvg && !built.backdrop.darkSvg, true, at);
+  }
+}
+// a theme's own glass stays
+assert.strictEqual(css.build({ ...gta, backdrop: { scene: "paper-garden", glass: { blur: 3 } } }, { ...on, dark: true }).backdrop.glass.blur, 3);
+
+const list = css.scenes();
+assert.strictEqual(list.length, 45);
+assert.deepStrictEqual(["light", "dark", "both"].map((m) => list.filter((s) => s.mode === m).length), [1, 9, 35]);
+assert.deepStrictEqual(list.filter((s) => s.twin).map((s) => [s.id, s.twin, s.title]), [
+  ["honu-lagoon", "night-reef", "Honu Lagoon / Night Reef"], ["halftone-dawn", "halftone-dusk", "Halftone Dawn"],
+  ["plotter-tide", "plotter-tide-night", "Plotter Tide"], ["dither-dunes", "dither-dunes-night", "Dither Dunes"], ["paper-garden", "paper-garden-kraft", "Paper Garden"]]);
+
+// what would apply but draws nothing in this mode is named
+const hidden = (theme, opts) => css.hiddenBackdrop(theme, { ...on, ...opts });
+assert.deepStrictEqual(hidden(gta, { dark: false, backdrop: "aurora" }), { title: "Aurora", mode: "dark" });
+assert.deepStrictEqual(hidden({ ...gta, backdrop: "koi-mosaic" }, { dark: true }), { title: "Koi Mosaic", mode: "light" });
+for (const x of [hidden(gta, { dark: true, backdrop: "aurora" }), hidden(gta, { dark: false }), hidden(gta, { dark: false, backdrop: "off" }),
+  hidden({ ...gta, backdrop: "paper-garden" }, { dark: true }), hidden(null, { dark: false, backdrop: "aurora" })]) assert.strictEqual(x, null);
 
 console.log("themes css ok");
