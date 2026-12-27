@@ -50,3 +50,12 @@ for (const wipe of [false, true]) {
   assert(gone.includes("data") === wipe && ("x" in cfg) !== wipe, "uninstall deleteData=" + wipe);
 }
 console.log("trust.test ok");
+
+// "liveOptions": a changed setting is written into the object the running main half holds
+const live = { cdx: { liveOptions: new Map([["x", { hours: 3 }]]) }, optsOf: () => ({ hours: 9 }) };
+vm.runInNewContext(slice("function applyLive", "// ---------- settings: enable") + ";this.run=applyLive;", live);
+const held = live.cdx.liveOptions.get("x");
+assert.strictEqual(live.run("x", { liveOptions: true }), true);
+assert.strictEqual(held.hours, 9, "same object, new value");
+assert.strictEqual(live.run("y", { liveOptions: true }), false, "not loaded: still needs a restart");
+assert.strictEqual(live.run("x", {}), false, "not declared: still needs a restart");

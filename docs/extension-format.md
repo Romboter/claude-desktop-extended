@@ -45,6 +45,7 @@ An extension is a folder with a `manifest.json` and the files it names.
 |---|---|
 | `core` | bundled extensions only: always on, listed as built in |
 | `live` | applies without a restart (page and CSS only) |
+| `liveOptions` | setting changes apply without a restart. `main` must read `api.options` each time it uses a value |
 | `upstream` | like `["19.39.*"]`, other versions are `incompatible` |
 | `api` | the loader API it needs (now `1`); a higher number is `incompatible` |
 | `options` | default option values |
