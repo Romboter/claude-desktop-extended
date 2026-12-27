@@ -18,3 +18,7 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# Name, publisher and version in the .exe's Properties: an anonymous program scores worse with antivirus.
+[build-dependencies]
+winresource = "0.1"

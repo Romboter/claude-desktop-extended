@@ -347,6 +347,7 @@ function load({ name, dir, m }, cfg) {
   try {
     const opts = optsOf(name, m, cfg);
     const read = (f) => (f ? rfs(path.join(dir, f), "utf8") : undefined);
+    if (m.liveOptions) (cdx.liveOptions ||= new Map()).set(name, opts);
     const api = {
       name,
       options: opts,
@@ -364,6 +365,13 @@ function load({ name, dir, m }, cfg) {
     st.state = "failed"; st.error = String(e);
     log("extension", name, "failed:", String(e.stack || e).slice(0, 700));
   }
+}
+
+// "liveOptions": true: main reads api.options on every use, so a changed setting is written into that object.
+function applyLive(name, m) {
+  const live = m.liveOptions && cdx.liveOptions && cdx.liveOptions.get(name);
+  if (live) Object.assign(live, optsOf(name, m, cdx.cfg));
+  return !!live;
 }
 
 // ---------- settings: enable switches and per-extension options, stored in <userData>/cdx.json ----------
@@ -395,7 +403,7 @@ cdx.api = {
     const cfg = cdx.cfg, enabled = new Set(cfg.enabled || []);
     // pending = what is configured now differs from what this process started with (a change toggled back is not pending)
     const pendingOf = (name, m) => !isLive(m) && (cdx.replaced.has(name) || enabled.has(name) !== cdx.running.enabled.has(name)
-      || (enabled.has(name) && eff(m, cfg[name]) !== eff(m, cdx.running.opts[name])));
+      || (enabled.has(name) && !(m.liveOptions && cdx.liveOptions?.has(name)) && eff(m, cfg[name]) !== eff(m, cdx.running.opts[name])));
     const eff = (m, raw) => JSON.stringify(Object.assign({}, defaultsOf(m), m.options, raw)); // effective options
     const exts = discover();
     return {
@@ -455,6 +463,7 @@ cdx.api = {
     cdx.cfg[name] = bridge.checked(m, cdx.cfg[name], name, key, value);
     writeCfg();
     if (!(cdx.cfg.enabled || []).includes(name)) return { restart: false };
+    if (applyLive(name, m)) return { restart: false };
     if (!isLive(m)) return { restart: true };
     const p = cdx.pages.find((x) => x.name === name);
     if (p) { p.opts = optsOf(name, m, cdx.cfg); eachPage((wc) => injectPage(wc, p)); }
@@ -537,6 +546,7 @@ cdx.api = {
     delete cdx.cfg[e.name];
     writeCfg();
     if (!(cdx.cfg.enabled || []).includes(e.name)) return { restart: false };
+    if (applyLive(e.name, m)) return { restart: false };
     if (!isLive(m)) return { restart: true };
     const p = cdx.pages.find((x) => x.name === e.name);
     if (p) { p.opts = optsOf(e.name, m, cdx.cfg); eachPage((wc) => injectPage(wc, p)); }
