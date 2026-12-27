@@ -109,9 +109,12 @@ fn swap_keeps_the_old_build_and_can_go_back() {
     make("work/app", "two");
     swap(&dir, &dir.join("work/app")).unwrap();
     assert_eq!((mark("app"), mark("previous")), ("two".into(), "one".into()));
+    // the app starts the patcher from inside app/, and Windows will not rename a running program's folder
+    std::env::set_current_dir(dir.join("app")).unwrap();
     switch(&dir, "previous", None).unwrap();
     assert_eq!((mark("app"), mark("previous")), ("one".into(), "two".into()));
     assert!(switch(&dir, "next", None).is_err(), "nothing was prepared");
+    std::env::set_current_dir(std::env::temp_dir()).unwrap();
     assert_eq!(mark("app"), "one");
     fs::remove_dir_all(dir).unwrap();
 }
