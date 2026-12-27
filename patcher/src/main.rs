@@ -309,6 +309,9 @@ fn prepare(folder: &Path, zip: &Path) -> Res<()> {
 
 /// Swap <folder>/<from> in as the app, then start it when `start` carries its arguments.
 fn switch(folder: &Path, from: &str, start: Option<&[&str]>) -> Res<()> {
+    // Windows will not rename app/ while this process sits in it, and the app starts us from there
+    let folder = &std::path::absolute(folder)?;
+    std::env::set_current_dir(folder)?;
     let new = folder.join(from);
     if !new.join("claude.exe").is_file() {
         return Err(format!("there is no {from} build").into());
