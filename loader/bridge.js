@@ -21,7 +21,7 @@ function valid(spec, v) {
   switch (spec.type) {
     case "switch": return typeof v === "boolean";
     case "number": return typeof v === "number" && isFinite(v) && (spec.min == null || v >= spec.min) && (spec.max == null || v <= spec.max);
-    case "text": case "textarea": case "shortcut": return typeof v === "string" && v.length <= LIMITS[spec.type];
+    case "text": case "textarea": case "shortcut": return typeof v === "string" && v.length <= (spec.maxLength || LIMITS[spec.type]);
     case "choice": return (spec.choices || []).some((c) => c === v || (c && c.value === v));
     default: return false;
   }

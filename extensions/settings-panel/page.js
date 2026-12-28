@@ -703,6 +703,14 @@
         ta.addEventListener("change", function () { commit(ta.value); });
         return ta;
       }
+      if (spec.type === "number" && spec.slider) { // saves as it is dragged; the redraw waits for the release
+        var rng = el("input", "cdx-range"), out = el("span", "cdx-rangeval", String(v == null ? "" : v)), box2 = el("span", "cdx-rangebox");
+        rng.type = "range"; rng.min = spec.min; rng.max = spec.max; rng.step = spec.step || "any"; rng.value = String(v);
+        rng.addEventListener("input", function () { out.textContent = rng.value; call("setOption", ext.name, spec.key, Number(rng.value)).catch(function () {}); });
+        rng.addEventListener("change", function () { commit(Number(rng.value)); });
+        box2.appendChild(rng); box2.appendChild(out);
+        return box2;
+      }
       var inp = el("input", "cdx-in");
       inp.type = spec.type === "number" ? "number" : "text";
       if (spec.min != null) inp.min = spec.min;

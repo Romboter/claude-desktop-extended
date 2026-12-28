@@ -45,6 +45,7 @@ An extension is a folder with a `manifest.json` and the files it names.
 |---|---|
 | `core` | bundled extensions only: always on, listed as built in |
 | `live` | applies without a restart (page and CSS only) |
+| `settings[].maxLength` | longest value of a `text`, `textarea` or `shortcut` setting, when the default limit is too small |
 | `liveOptions` | setting changes apply without a restart. `main` must read `api.options` each time it uses a value |
 | `upstream` | like `["19.39.*"]`, other versions are `incompatible` |
 | `api` | the loader API it needs (now `1`); a higher number is `incompatible` |
@@ -103,7 +104,7 @@ Each entry is `{key, type, label, help, default}`.
 | `type` | Control |
 |---|---|
 | `switch` | on or off |
-| `number` | number, optional `min` and `max` |
+| `number` | number, optional `min` and `max`; with `"slider": true` (needs both) a slider that saves while dragged, in steps of `step` |
 | `text` | one line, 500 characters |
 | `textarea` | many lines, 20000 characters |
 | `shortcut` | press keys, saves like `Ctrl+Alt+V` |
