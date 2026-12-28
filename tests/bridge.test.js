@@ -13,6 +13,8 @@ assert.throws(() => bridge.invoke(channels, allowed, { ...e, senderFrame: { url:
 assert.throws(() => bridge.invoke(channels, allowed, { sender: wc }, "x", "who", []), /sender not allowed/);
 assert.throws(() => bridge.invoke(channels, allowed, e, "x", "nope", []), /no such channel/);
 
+// a setting may raise its own length limit
+assert(require("../loader/bridge").valid({ type: "textarea", maxLength: 30000 }, "x".repeat(25000)));
 // 2. settings validation, including textarea; checked() never mutates and refuses undeclared keys
 const m = { settings: [{ key: "t", type: "text" }, { key: "n", type: "textarea" }, { key: "k", type: "shortcut" }, { key: "s", type: "switch" }, { key: "a", type: "action", channel: "go" }, { key: "c", type: "choice", choices: ["a", { value: "b" }] }] };
 assert(bridge.valid(m.settings[1], "line1\nline2"));

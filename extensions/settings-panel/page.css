@@ -42,6 +42,8 @@
 .cdx-btn.cdx-danger, .cdx-link.cdx-danger { color: var(--x-bad, #d14343); }
 .cdx-in { background: var(--x-fill, transparent); color: inherit; border: 1px solid var(--x-edge, rgba(128,128,128,.4)); border-radius: 6px; height: 32px; box-sizing: border-box; padding: 0 10px; min-width: 120px; font: inherit; }
 textarea.cdx-in { height: auto; padding: 8px 10px; }
+.cdx-rangebox { display: flex; align-items: center; gap: 8px; }
+.cdx-rangeval { min-width: 4ch; font-variant-numeric: tabular-nums; }
 .cdbx-panel :is(button, input, select, textarea, .cdx-lrow):focus-visible { outline: 2px solid var(--x-accent); outline-offset: 1px; }
 .cdx-sw { flex: none; width: 36px; height: 20px; border-radius: 10px; border: 0; background: #8a8a8a; position: relative; cursor: pointer; padding: 0; }
 .cdx-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: left .12s; }

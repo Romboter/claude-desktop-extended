@@ -227,7 +227,7 @@ const DRIVER = String.raw`
     return Promise.resolve({ restartPending: true, extensions: (added ? [{ name: "shelf", version: "1", description: "short", tags: [], authors: [], origin: "user", enabled: true, state: "ok", apply: "live", kinds: ["page"], settings: [], values: {} }] : []).concat(removedSide ? [] : [{ name: "side", version: "1", tags: [], authors: [], origin: "user", hasData: true, enabled: false, state: "disabled", apply: "live", kinds: ["page"], settings: [], values: {} }]).concat([
       { name: "grows", version: "1", tags: [], authors: [], origin: "user", enabled: true, state: "ok", apply: "live", kinds: ["page"], settings: [], values: {} },
       { name: "waits", tags: [], authors: [], origin: "user", needsApproval: true, enabled: true, state: "blocked", apply: "restart", kinds: ["main"], settings: [], values: {} },
-      { name: "hello", version: "1", description: "says hello", details: "Long <img src=x> story", deprecated: "Use <b>world</b>", core: false, enabled: true, state: "ok", apply: "restart", kinds: ["page"], settings: [{ key: "n", type: "number", label: "Count", default: 2 }, { key: "notes", type: "textarea", label: "Notes" }, { key: "where", type: "choice", label: "Count scope", with: "n", choices: ["here", "there"] }], values: { n: 2, notes: "a\nb" }, tags: ["Chat"], authors: ["Ann"], favorite: false },
+      { name: "hello", version: "1", description: "says hello", details: "Long <img src=x> story", deprecated: "Use <b>world</b>", core: false, enabled: true, state: "ok", apply: "restart", kinds: ["page"], settings: [{ key: "n", type: "number", label: "Count", default: 2 }, { key: "notes", type: "textarea", label: "Notes" }, { key: "where", type: "choice", label: "Count scope", with: "n", choices: ["here", "there"] }, { key: "lvl", type: "number", slider: true, label: "Level", min: 0, max: 0.9, step: 0.05 }], values: { lvl: 0.2, n: 2, notes: "a\nb" }, tags: ["Chat"], authors: ["Ann"], favorite: false },
       { name: "bad", tags: [], authors: [], enabled: true, state: "failed", error: "no match", apply: "restart", kinds: ["patches"], settings: [], values: {} },
       { name: "alerts", tags: ["Appearance"], authors: [], favorite: true, enabled: false, state: "disabled", apply: "live", kinds: ["page"], settings: [{ key: "icons", type: "switch", label: "Show icons" }], values: {} },
       { name: "panel", repository: "https://x/p", tags: [], authors: [], core: true, enabled: true, state: "ok", apply: "restart", kinds: ["page"], settings: [], values: {} }
@@ -260,11 +260,14 @@ const DRIVER = String.raw`
     ok(modal && /Count/.test(modal.textContent) && /by Ann/.test(modal.textContent) && !/user installed|Chat/.test(modal.textContent), "row opens a page with settings and author, without the tag line");
     ok(modal && modal.querySelector(".cdx-pdesc").textContent === "Long <img src=x> story" && !modal.querySelector("img"), "detail page shows details as plain text");
     var side = modal && modal.querySelector('select[aria-label="Count scope"]');
-    ok(side && side.closest(".cdx-set").querySelector('input[aria-label="Count"]') && modal.querySelectorAll(".cdx-set").length === 2, "a setting with \"with\" shares that setting's row");
+    ok(side && side.closest(".cdx-set").querySelector('input[aria-label="Count"]') && modal.querySelectorAll(".cdx-set").length === 3, "a setting with \"with\" shares that setting's row");
     ok(modal && /Deprecated/.test(modal.textContent) && /Use <b>world<\/b>/.test(modal.textContent), "detail page says why it is deprecated, as plain text");
     var ta = modal && modal.querySelector("textarea");
     ok(ta && ta.value === "a\nb", "textarea setting renders its multi-line value");
     if (ta) { ta.value = "x\ny"; ta.dispatchEvent(new Event("change", { bubbles: true })); await sleep(150); ok(window.__calls.some(function (c) { return c[0] === "setOption" && c[1] === "hello" && c[2] === "notes" && c[3] === "x\ny"; }), "textarea change calls setOption with the full text"); }
+    var rng = document.querySelector('input[type="range"][aria-label="Level"]');
+    if (rng) { window.__calls.length = 0; rng.value = "0.5"; rng.dispatchEvent(new Event("input", { bubbles: true })); await sleep(50); }
+    ok(rng && rng.isConnected && window.__calls.some(function (c) { return c[0] === "setOption" && c[2] === "lvl" && c[3] === 0.5; }), "a slider saves while dragged, without a redraw");
     var star = modal && modal.querySelector('button[aria-label^="Favorite"]');
     if (star) { star.click(); await sleep(150); ok(window.__calls.some(function (c) { return c[0] === "setFavorite" && c[1] === "hello" && c[2] === true; }), "star button calls setFavorite"); }
     var closeB = panel.querySelector(".cdx-crumb");
