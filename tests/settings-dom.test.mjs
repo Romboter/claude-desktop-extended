@@ -344,6 +344,7 @@ const DRIVER = String.raw`
     panel.querySelector(".cdx-crumb").click(); await sleep(100);
     var ours = document.querySelectorAll(".cdbx-item");
     ok(ours.length === 2 && /Extensions/.test(ours[0].textContent) && /Extra page/.test(ours[1].textContent), "an extra nav entry follows Extensions");
+    ok(ours[0] && ours[0].querySelector(".cdx-badge") && ours[1] && !ours[1].querySelector(".cdx-badge"), "only Extensions carries the badge");
     if (ours[1]) { (ours[1].querySelector("button,a,[role=button]") || ours[1]).click(); await sleep(200); ok(document.querySelectorAll(".cdbx-panel").length === 1 && document.querySelector(".cdbx-panel").textContent === "extra page body", "it renders its own page"); (ours[0].querySelector("button,a,[role=button]") || ours[0]).click(); await sleep(300); panel = document.querySelector(".cdbx-panel"); ok(panel && /Extensions/.test(panel.querySelector("h1").textContent), "and Extensions comes back"); }
     var rows = document.querySelectorAll("[role=dialog] nav li button");
     var other = Array.prototype.filter.call(rows, function (b) { return !b.closest(".cdbx-item"); })[0];

@@ -529,7 +529,7 @@
   }
   function badgeNav() {
     var bad = broken.length, n = bad || Object.keys(updates).length;
-    var rows = document.querySelectorAll(".cdbx-item-btn");
+    var rows = document.querySelectorAll('.cdbx-item-btn[data-cdx-kind="extensions"]');
     for (var i = 0; i < rows.length; i++) {
       var b = rows[i].querySelector(".cdx-badge");
       if (!n) { if (b) b.remove(); continue; }
@@ -1410,6 +1410,7 @@
       // Only the rows whose label had to be shortened carry one: a tooltip that
       // repeats the label it is on is noise.
       if (spec.tooltip) item.control.setAttribute("title", spec.tooltip);
+      item.control.setAttribute("data-cdx-kind", spec.kind);
       item.kind = spec.kind;
       item.render = spec.render;
       return item;
