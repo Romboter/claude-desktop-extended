@@ -111,7 +111,9 @@ Each entry is `{key, type, label, help, default}`.
 | `choice` | one of `choices` |
 | `action` | a button, stores nothing |
 
-A `number` may name how it reads beside its field, updated while typing: `"display": "compact"` (100000 as 100k), `"minutes"` or `"hours"` (4320 minutes as 3 days), or `"percent"` (0.2 as 20%). The stored value stays the plain number, and an older app ignores the field.
+A `number` may name how it reads beside its field, updated while typing: `"display": "compact"` (100000 as 100k), `"minutes"` or `"hours"` (4320 minutes as 3 days), or `"percent"` (0.2 as 20%). The stored value stays the plain number, and an older app ignores the field. A readout that would only repeat the number (under 24 hours, under 60 minutes) is left out.
+
+`enabledWhen: { "key": "<key>", "equals": <value> }` dims a setting and disables its control while that other setting has a different value, for a limit that only one choice uses. An older app ignores the field.
 
 An `action` takes `button` (its text), `channel` (what it calls) and `confirm: true` (click twice).
 

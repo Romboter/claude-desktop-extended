@@ -44,7 +44,8 @@
 textarea.cdx-in { height: auto; padding: 8px 10px; }
 .cdx-rangebox { display: flex; align-items: center; gap: 8px; }
 .cdx-rangeval { min-width: 4ch; font-variant-numeric: tabular-nums; }
-input.cdx-in + .cdx-rangeval { min-width: 11ch; } /* readouts of one width keep the fields in line */
+/* A typed field's readout sits to its left, so the field keeps its place however long it gets. */
+input.cdx-in + .cdx-rangeval { order: -1; min-width: 0; color: var(--x-muted); font-size: 13px; }
 .cdbx-panel :is(button, input, select, textarea, .cdx-lrow):focus-visible { outline: 2px solid var(--x-accent); outline-offset: 1px; }
 .cdx-sw { flex: none; width: 36px; height: 20px; border-radius: 10px; border: 0; background: #8a8a8a; position: relative; cursor: pointer; padding: 0; }
 .cdx-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: left .12s; }
@@ -135,7 +136,8 @@ input.cdx-in + .cdx-rangeval { min-width: 11ch; } /* readouts of one width keep 
 .cdx-set-wide .cdx-ctls { flex-direction: column; align-items: stretch; }
 .cdx-setlab { flex: 1; min-width: 0; }
 .cdx-set-wide .cdx-setlab { flex: none; }
-.cdx-sc, .cdx-ctls > select, .cdx-ctls > input[type="number"] { width: 150px; }
+.cdx-sc, .cdx-ctls > select, .cdx-ctls input[type="number"] { width: 150px; }
+.cdx-unused .cdx-setlab, .cdx-unused .cdx-ctls { opacity: .5; }
 .cdx-sc { cursor: pointer; }
 .cdx-sc::placeholder { color: inherit; opacity: 1; }
 .cdx-sc:focus { border-color: var(--x-accent); }

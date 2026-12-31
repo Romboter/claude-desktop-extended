@@ -649,6 +649,12 @@
       var f = FORMATS.hasOwnProperty(spec.display) && FORMATS[spec.display];
       return !f ? text : text === "" || !isFinite(Number(text)) ? "" : f(Number(text));
     }
+    // Beside a typed number a readout that only repeats it ("3" as "3 hr") is noise. A slider has no
+    // number of its own, so it always shows one.
+    function echo(spec, text) {
+      var n = Number(text), out = readout(spec, text);
+      return (spec.display === "minutes" && n < 60) || (spec.display === "hours" && n < 24) || out === text ? "" : out;
+    }
     function control(ext, spec) {
       var v = ext.values[spec.key];
       var commit = function (val) { change(call("setOption", ext.name, spec.key, val)); };
@@ -733,8 +739,8 @@
       inp.value = v == null ? "" : String(v);
       inp.addEventListener("change", function () { commit(spec.type === "number" ? Number(inp.value) : inp.value); });
       if (spec.type !== "number" || !FORMATS.hasOwnProperty(spec.display)) return inp;
-      var shown = el("output", "cdx-rangeval", readout(spec, inp.value)), box3 = el("span", "cdx-rangebox");
-      inp.addEventListener("input", function () { shown.textContent = readout(spec, inp.value); });
+      var shown = el("output", "cdx-rangeval", echo(spec, inp.value)), box3 = el("span", "cdx-rangebox");
+      inp.addEventListener("input", function () { shown.textContent = echo(spec, inp.value); });
       box3.appendChild(inp); box3.appendChild(shown);
       return box3;
     }
@@ -1246,6 +1252,11 @@
           ctls.appendChild(c);
         });
         r.appendChild(ctls);
+        var when = spec.enabledWhen; // {key, equals}: the row only does something while that setting has that value
+        if (when && ext.values[when.key] !== when.equals) {
+          r.classList.add("cdx-unused");
+          ctls.querySelectorAll("input,select,textarea,button").forEach(function (n) { n.disabled = true; });
+        }
         panel.appendChild(r);
       });
       var manage = el("div", "cdx-meta cdx-manage");
