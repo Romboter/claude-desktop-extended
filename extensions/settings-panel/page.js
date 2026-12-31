@@ -634,6 +634,27 @@
       b.addEventListener("click", function () { onClick(!on); });
       return b;
     }
+    // "display": how a number setting reads beside its field. Unknown or absent: nothing is added.
+    function span(mins) {
+      var d = Math.floor(mins / 1440), h = Math.floor(mins % 1440 / 60), m = Math.round(mins % 60);
+      return [d && d + (d === 1 ? " day" : " days"), h && h + " hr", m && m + " min"].filter(Boolean).join(" ") || "0 min";
+    }
+    var FORMATS = {
+      compact: function (n) { return new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 2 }).format(n).replace("K", "k"); },
+      minutes: span,
+      hours: function (n) { return span(n * 60); },
+      percent: function (n) { return Math.round(n * 100) + "%"; }
+    };
+    function readout(spec, text) { // text: the field's value, as typed
+      var f = FORMATS.hasOwnProperty(spec.display) && FORMATS[spec.display];
+      return !f ? text : text === "" || !isFinite(Number(text)) ? "" : f(Number(text));
+    }
+    // Beside a typed number a readout that only repeats it ("3" as "3 hr") is noise. A slider has no
+    // number of its own, so it always shows one.
+    function echo(spec, text) {
+      var n = Number(text), out = readout(spec, text);
+      return (spec.display === "minutes" && n < 60) || (spec.display === "hours" && n < 24) || out === text ? "" : out;
+    }
     function control(ext, spec) {
       var v = ext.values[spec.key];
       var commit = function (val) { change(call("setOption", ext.name, spec.key, val)); };
@@ -704,9 +725,9 @@
         return ta;
       }
       if (spec.type === "number" && spec.slider) { // saves as it is dragged; the redraw waits for the release
-        var rng = el("input", "cdx-range"), out = el("span", "cdx-rangeval", String(v == null ? "" : v)), box2 = el("span", "cdx-rangebox");
+        var rng = el("input", "cdx-range"), out = el("output", "cdx-rangeval", readout(spec, String(v == null ? "" : v))), box2 = el("span", "cdx-rangebox");
         rng.type = "range"; rng.min = spec.min; rng.max = spec.max; rng.step = spec.step || "any"; rng.value = String(v);
-        rng.addEventListener("input", function () { out.textContent = rng.value; call("setOption", ext.name, spec.key, Number(rng.value)).catch(function () {}); });
+        rng.addEventListener("input", function () { out.textContent = readout(spec, rng.value); call("setOption", ext.name, spec.key, Number(rng.value)).catch(function () {}); });
         rng.addEventListener("change", function () { commit(Number(rng.value)); });
         box2.appendChild(rng); box2.appendChild(out);
         return box2;
@@ -717,7 +738,11 @@
       if (spec.max != null) inp.max = spec.max;
       inp.value = v == null ? "" : String(v);
       inp.addEventListener("change", function () { commit(spec.type === "number" ? Number(inp.value) : inp.value); });
-      return inp;
+      if (spec.type !== "number" || !FORMATS.hasOwnProperty(spec.display)) return inp;
+      var shown = el("output", "cdx-rangeval", echo(spec, inp.value)), box3 = el("span", "cdx-rangebox");
+      inp.addEventListener("input", function () { shown.textContent = echo(spec, inp.value); });
+      box3.appendChild(inp); box3.appendChild(shown);
+      return box3;
     }
     // ---- full-page layout: a list of extensions, and one page per extension ----
     function run(sha) {
@@ -1227,6 +1252,11 @@
           ctls.appendChild(c);
         });
         r.appendChild(ctls);
+        var when = spec.enabledWhen; // {key, equals}: the row only does something while that setting has that value
+        if (when && ext.values[when.key] !== when.equals) {
+          r.classList.add("cdx-unused");
+          ctls.querySelectorAll("input,select,textarea,button").forEach(function (n) { n.disabled = true; });
+        }
         panel.appendChild(r);
       });
       var manage = el("div", "cdx-meta cdx-manage");
